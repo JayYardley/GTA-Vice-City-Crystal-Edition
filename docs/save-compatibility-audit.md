@@ -27,6 +27,21 @@ All three are 0x31478 bytes. The title metadata and both title/save images
 are identical across the supplied archives by CRC32. The shared slot name
 and its SaveMeta.xbx also match; Data.b does not.
 
+## Additional Soljah Rev0 fixture
+
+source/Rev0/UDATA/soljahrev0.zip (blob
+5f0f63f4806d08e6ae4aabf2cc8fdc1a48848921) contains title-level image
+and metadata files only. Soljah confirms no Data.b directly under
+E:\UDATA\5454000f\. This is normal for the observed retail slot layout:
+the gameplay file is inside the individual save directory, e.g.
+E:\UDATA\5454000f\A06B59BD8914\Data.b in the older hacked fixture.
+The supplied Soljah ZIP contains no nested Data.b or SaveMeta.xbx.
+It therefore remains metadata-only, not a validated genuine gameplay
+save and not evidence of corruption. Obtain a recursive directory
+listing or a complete title-directory archive after an ordinary in-game
+save. Do not invent a different payload name or assume a root-level
+Data.b is required.
+
 ## Container
 
 Little endian. Starting at file offset 0, read a uint32 payload length
