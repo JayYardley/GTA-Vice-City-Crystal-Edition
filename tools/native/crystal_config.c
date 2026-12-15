@@ -32,9 +32,26 @@ static int overlay_init(CE_Config *c)
 }
 static void overlay_follow(CE_Config *c)
 {
-    if(c->row<c->overlay.first)c->overlay.first=c->row;
-    if(c->row>=c->overlay.first+CE_OVERLAY_ROWS)
-        c->overlay.first=c->row-CE_OVERLAY_ROWS+1;
+    c->overlay.first=ce_config_first_visible(ce_config_row_count(c),c->row,c->overlay.first);
+}
+typedef struct { CE_RootAction action; const char *label; } RootItem;
+#define CE_ROOT_ITEM(id,label) {id,label},
+static const RootItem root_items[]={CE_ROOT_ITEMS(CE_ROOT_ITEM)};
+#undef CE_ROOT_ITEM
+CE_RootAction ce_config_root_action(unsigned row)
+{return row<CE_ROOT_ROWS?root_items[row].action:CE_ROOT_NONE;}
+static void root_return(CE_Config *c,CE_RootAction action)
+{
+    unsigned i;
+    c->page=CE_CONFIG;c->row=0;
+    /* Refit to the committed aspect. If this unexpectedly fails, retain
+     * the previously valid safe rectangle; never undo a committed change. */
+    if(!overlay_init(c)){
+        c->overlay.first=c->overlay.corner=c->overlay.hidden=0;
+        overlay_anchor(&c->overlay);
+    }
+    for(i=0;i<CE_ROOT_ROWS;i++)if(ce_config_root_action(i)==action){c->row=i;break;}
+    overlay_follow(c);
 }
 static int preview(CE_Config *c, const CE_Profile *p)
 {
@@ -60,12 +77,11 @@ const char *ce_config_title(const CE_Config *c)
 }
 const char *ce_config_label(const CE_Config *c, unsigned row)
 {
-    static const char *const config[]={"Screen Calibration","Back"};
     static const char *const cal[]={"Horizontal scale","Vertical scale","Horizontal position",
         "Vertical position","HUD horizontal margin","HUD vertical margin","Lock aspect ratio",
         "Display aspect ratio","Reset to defaults","Apply","Cancel"};
     if (!c || c->page==CE_CLOSED) return 0;
-    if (c->page==CE_CONFIG) return row<2 ? config[row] : 0;
+    if (c->page==CE_CONFIG) return row<CE_ROOT_ROWS ? root_items[row].label : 0;
     return row<CE_CAL_ROWS ? cal[row] : 0;
 }
 int ce_config_aspect(CE_Config *c, float aspect)
@@ -81,7 +97,8 @@ CE_Result ce_config_step(CE_Config *c, CE_Input input)
     float d;
     CE_Profile p;
     if (!c || c->page==CE_CLOSED || c->pending) return CE_NO_CHANGE;
-    count=c->page==CE_CONFIG ? 2 : CE_CAL_ROWS;
+    count=ce_config_row_count(c);
+    if(!count||c->row>=count)return CE_NO_CHANGE;
     if (c->page==CE_CALIBRATION) {
         if (input==CE_TOGGLE_OVERLAY) { c->overlay.hidden^=1u; return CE_NO_CHANGE; }
         if (c->overlay.hidden && input!=CE_BACK) return CE_NO_CHANGE;
@@ -93,20 +110,24 @@ CE_Result ce_config_step(CE_Config *c, CE_Input input)
     }
     if (input==CE_UP || input==CE_DOWN) {
         c->row=(c->row+(input==CE_UP?count-1:1))%count;
-        if(c->page==CE_CALIBRATION)overlay_follow(c);
+        overlay_follow(c);
         return CE_NO_CHANGE;
     }
     if (c->page==CE_CONFIG) {
-        if (input==CE_BACK || (input==CE_SELECT && c->row==1)) { c->page=CE_CLOSED; return CE_EXIT; }
-        if (input==CE_SELECT && c->row==0) {
+        CE_RootAction action=ce_config_root_action(c->row);
+        if (input==CE_BACK || (input==CE_SELECT && action==CE_ROOT_BACK)) { c->page=CE_CLOSED; return CE_EXIT; }
+        if(input!=CE_SELECT)return CE_NO_CHANGE;
+        switch(action){
+        case CE_ROOT_CALIBRATION:
             if(!overlay_init(c))return CE_NO_CHANGE;
             c->page=CE_CALIBRATION; c->row=c->apply_failed=0; return CE_PREVIEW;
+        default:break; /* an unknown/unimplemented ID must not dispatch */
         }
         return CE_NO_CHANGE;
     }
     if (input==CE_BACK || (input==CE_SELECT && c->row==CE_CANCEL)) {
         if (!preview(c,&c->entry)) return CE_NO_CHANGE;
-        c->page=CE_CONFIG; c->row=0; return CE_RESTORE;
+        root_return(c,CE_ROOT_CALIBRATION); return CE_RESTORE;
     }
     p=c->preview;
     if (input==CE_SELECT && c->row==CE_APPLY) { c->pending=1; return CE_APPLY_REQUEST; }
@@ -136,7 +157,7 @@ int ce_config_ack(CE_Config *c, int success)
 {
     if (!c || c->page!=CE_CALIBRATION || !c->pending) return 0;
     c->pending=0; c->apply_failed=!success;
-    if (success) { c->entry=c->preview; c->page=CE_CONFIG; c->row=0; }
+    if (success) { c->entry=c->preview; root_return(c,CE_ROOT_CALIBRATION); }
     return 1;
 }
 void ce_config_abort(CE_Config *c) { if(c) { c->page=CE_CLOSED; c->pending=c->apply_failed=0; } }

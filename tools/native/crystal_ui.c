@@ -66,10 +66,14 @@ int ce_ui_draw(const CE_Config *c,const CE_UI *ui)
 {
     const CE_Overlay *o;
     float x,y,w,u,v,top,track,thumb;
-    unsigned i,n,first;
+    unsigned i,n,first,count;
     char buf[32];
     if(!c||!ui||c->page==CE_CLOSED||!ui->begin||!ui->end||
        !ui->fill||!ui->text||!ui->line)return 0;
+    count=ce_config_row_count(c);
+    if(!count||c->row>=count)return 0;
+    n=ce_config_visible_rows(count);
+    first=ce_config_first_visible(count,c->row,c->overlay.first);
     if(!ui->begin(ui->ctx))return 0;
     o=&c->overlay;u=o->unit_x;v=o->unit_y;
     x=o->panel.left;y=o->panel.top;w=o->panel.right-x;
@@ -81,7 +85,6 @@ int ce_ui_draw(const CE_Config *c,const CE_UI *ui)
         rect(ui,x,y,w,CE_OVERLAY_HEIGHT*v,0xb8101722u);
         label(ui,o,x+8*u,y+13*v,13,0xfff4a1d0u,0,ce_config_title(c));
         label(ui,o,x+8*u,y+24*v,9,0xffbcd0dcu,0,mode_name(c->mode));
-        n=CE_OVERLAY_ROWS;first=o->first;
         for(i=0;i<n;i++){
             unsigned row=first+i;
             top=y+(CE_OVERLAY_HEADER+i*CE_OVERLAY_ROW_HEIGHT)*v;
@@ -90,21 +93,24 @@ int ce_ui_draw(const CE_Config *c,const CE_UI *ui)
             value(c,row,buf);
             if(buf[0])label(ui,o,x+w-14*u,top+13*v,11,0xffffffffu,1,buf);
         }
-        track=CE_OVERLAY_ROWS*CE_OVERLAY_ROW_HEIGHT*v;
-        thumb=track*CE_OVERLAY_ROWS/CE_CAL_ROWS;
-        top=y+CE_OVERLAY_HEADER*v;
-        rect(ui,x+w-6*u,top,3*u,track,0x668593a3u);
-        rect(ui,x+w-6*u,top+track*first/CE_CAL_ROWS,3*u,thumb,0xfff4a1d0u);
         label(ui,o,x+8*u,y+(CE_OVERLAY_HEIGHT-5)*v,9,0xffdbe4edu,0,
               c->apply_failed?"Apply failed - retry":real?"Scroll / adjust":"HUD assets unavailable");
     }else{
-        rect(ui,x,y,w,(CE_OVERLAY_HEADER+2*CE_OVERLAY_ROW_HEIGHT+CE_OVERLAY_FOOTER)*v,0xb8101722u);
+        rect(ui,x,y,w,(CE_OVERLAY_HEADER+n*CE_OVERLAY_ROW_HEIGHT+CE_OVERLAY_FOOTER)*v,0xb8101722u);
         label(ui,o,x+8*u,y+17*v,13,0xfff4a1d0u,0,ce_config_title(c));
-        for(i=0;i<2;i++){
+        for(i=0;i<n;i++){
+            unsigned row=first+i;
             top=y+(CE_OVERLAY_HEADER+i*CE_OVERLAY_ROW_HEIGHT)*v;
-            if(i==c->row)rect(ui,x+4*u,top+v,w-8*u,(CE_OVERLAY_ROW_HEIGHT-2)*v,0xe0733d61u);
-            label(ui,o,x+8*u,top+13*v,11,0xffffffffu,0,ce_config_label(c,i));
+            if(row==c->row)rect(ui,x+4*u,top+v,w-(count>n?13:8)*u,(CE_OVERLAY_ROW_HEIGHT-2)*v,0xe0733d61u);
+            label(ui,o,x+8*u,top+13*v,11,row==c->row?0xffffffffu:0xffdbe4edu,0,ce_config_label(c,row));
         }
+    }
+    if(count>n){
+        track=n*CE_OVERLAY_ROW_HEIGHT*v;
+        thumb=track*n/count;
+        top=y+CE_OVERLAY_HEADER*v;
+        rect(ui,x+w-6*u,top,3*u,track,0x668593a3u);
+        rect(ui,x+w-6*u,top+track*first/count,3*u,thumb,0xfff4a1d0u);
     }
     ui->end(ui->ctx);return 1;
 }

@@ -16,7 +16,10 @@ static void line(void *p,CE_Guide k,float x,float y,float X,float Y){(void)k;(vo
 static int hud(void *p,const CE_Profile *a,const CE_Geometry *b){assert(a&&b);((Mock*)p)->hud++;return 1;}
 int main(void){CE_Config c={0};Mock m={0};CE_UI ui={&m,begin,end,fill,text,line,hud};c.mode=CE_VIDEO_720P_60;c.overlay.panel=(CE_Rect){0,0,351,211.5};c.overlay.unit_x=c.overlay.unit_y=1.5;c.preview.scale_x=1.1;c.preview.scale_y=1.0;
 assert(!ce_ui_draw(&c,&ui));c.page=CE_CONFIG;assert(ce_ui_draw(&c,&ui)&&m.begin==1&&m.end==1&&m.highlight==1&&m.hud==0&&m.text==3);
-m=(Mock){0};c.page=CE_CALIBRATION;assert(ce_ui_draw(&c,&ui)&&m.begin==1&&m.end==1&&m.highlight==1&&m.hud==1&&m.adjust==1&&m.line==1&&m.good_value==1);
+m=(Mock){0};c.row=CE_ROOT_ROWS;assert(!ce_ui_draw(&c,&ui)&&!m.begin);
+m=(Mock){0};c.row=CE_ROOT_ROWS-1;c.overlay.first=99;
+assert(ce_ui_draw(&c,&ui)&&m.highlight==1&&m.text==3);
+m=(Mock){0};c.row=0;c.overlay.first=0;c.page=CE_CALIBRATION;assert(ce_ui_draw(&c,&ui)&&m.begin==1&&m.end==1&&m.highlight==1&&m.hud==1&&m.adjust==1&&m.line==1&&m.good_value==1);
 m=(Mock){0};c.overlay.first=6;c.row=10;assert(ce_ui_draw(&c,&ui)&&m.highlight==1&&m.hud==1&&m.adjust==1);
 m=(Mock){0};c.overlay.hidden=1;assert(ce_ui_draw(&c,&ui)&&m.hud==1&&m.line==1&&m.fill==0&&m.text==0&&m.end==1);
 m=(Mock){0};c.overlay.hidden=0;ui.hud_sample=0;assert(ce_ui_draw(&c,&ui)&&m.missing==1&&m.adjust==0);

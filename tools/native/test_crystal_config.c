@@ -54,6 +54,49 @@ static void overlay_test(CE_VideoMode m,const CE_Profile *p)
     assert(ce_config_step(&c,CE_BACK)==CE_RESTORE&&!memcmp(&c.preview,p,sizeof *p));
     assert(ce_config_step(&c,CE_SELECT)==CE_PREVIEW&&!c.overlay.hidden&&c.overlay.first==0);
 }
+static void root_test(CE_VideoMode m,const CE_Profile *p)
+{
+    CE_Config c;
+    CE_Profile before;
+    unsigned i,n,first=0;
+    assert(ce_config_open(&c,m,p));
+    before=c.preview;
+    assert(ce_config_row_count(&c)==CE_ROOT_ROWS&&CE_ROOT_ROWS==2);
+    assert(ce_config_root_action(0)==CE_ROOT_CALIBRATION);
+    assert(ce_config_root_action(CE_ROOT_ROWS-1)==CE_ROOT_BACK);
+    assert(ce_config_root_action(CE_ROOT_ROWS)==CE_ROOT_NONE);
+    assert(ce_config_step(&c,CE_UP)==CE_NO_CHANGE&&c.row==CE_ROOT_ROWS-1);
+    assert(ce_config_step(&c,CE_DOWN)==CE_NO_CHANGE&&c.row==0);
+    assert(ce_config_step(&c,CE_LEFT)==CE_NO_CHANGE&&!memcmp(&c.preview,&before,sizeof before));
+    assert(ce_config_step(&c,CE_SELECT)==CE_PREVIEW);
+    ce_config_step(&c,CE_MOVE_OVERLAY);
+    ce_config_step(&c,CE_TOGGLE_OVERLAY);
+    assert(ce_config_step(&c,CE_BACK)==CE_RESTORE);
+    assert(c.page==CE_CONFIG&&ce_config_root_action(c.row)==CE_ROOT_CALIBRATION);
+    assert(!c.overlay.hidden&&!c.overlay.corner&&!c.overlay.first);
+    assert(!memcmp(&c.preview,&before,sizeof before));
+    ce_config_step(&c,CE_UP);
+    assert(ce_config_step(&c,CE_SELECT)==CE_EXIT&&!ce_config_row_count(&c));
+    /* Exercise the same window logic used by both root and calibration
+     * with more rows than the viewport, without shipping dummy options. */
+    for(n=1;n<=24;n++){
+        first=0;
+        for(i=0;i<3*n;i++){
+            unsigned row=i%n;
+            first=ce_config_first_visible(n,row,first);
+            assert(first<=row&&row-first<ce_config_visible_rows(n));
+            assert(first+ce_config_visible_rows(n)<=n);
+        }
+        for(i=0;i<3*n;i++){
+            unsigned row=n-1-i%n;
+            first=ce_config_first_visible(n,row,first);
+            assert(first<=row&&row-first<ce_config_visible_rows(n));
+            assert(first+ce_config_visible_rows(n)<=n);
+        }
+    }
+    assert(ce_config_first_visible(0,0,~0u)==0);
+    assert(ce_config_first_visible(12,11,~0u)==7);
+}
 static void mode(CE_VideoMode m,unsigned w,unsigned h,int wide,float aspect){
     CE_Profile p; CE_Config c; CE_Geometry original;
     Lines l={0,0,0,(float)w,(float)h,(float)w,0,(float)h,0};
@@ -61,6 +104,7 @@ static void mode(CE_VideoMode m,unsigned w,unsigned h,int wide,float aspect){
     p.scale_x=.97f;p.scale_y=.94f;p.lock_aspect=0;p.offset_x=3;p.offset_y=-2;p.hud_inset_x=.04f;
     assert(ce_geometry(&p,&original));
     overlay_test(m,&p);
+    root_test(m,&p);
     assert(ce_config_open(&c,m,&p));
     assert(!strcmp(ce_config_title(&c),"Crystal Config"));
     assert(!strcmp(ce_config_label(&c,0),"Screen Calibration"));

@@ -11,6 +11,17 @@ typedef enum {
     CE_RESET, CE_APPLY, CE_CANCEL, CE_CAL_ROWS
 } CE_CalRow;
 
+/* Stable action identities, independent of the display order. Append new
+ * IDs explicitly; add implemented entries before Back in this one list.
+ * Never expose an item until its action and page are ready. */
+typedef enum { CE_ROOT_NONE=0, CE_ROOT_CALIBRATION=1, CE_ROOT_BACK=2 } CE_RootAction;
+#define CE_ROOT_ITEMS(X) \
+    X(CE_ROOT_CALIBRATION, "Screen Calibration") \
+    X(CE_ROOT_BACK, "Back")
+#define CE_ROOT_COUNT(id,label) +1
+enum { CE_ROOT_ROWS=0 CE_ROOT_ITEMS(CE_ROOT_COUNT) };
+#undef CE_ROOT_COUNT
+
 /* 480-line physical reference units; convert with unit_x/unit_y.
  * The background alpha is straight (not premultiplied). */
 enum {
@@ -34,6 +45,26 @@ typedef struct {
     CE_Rect menu; /* calibrated ordinary frontend, not the editor overlay */
     CE_Overlay overlay;
 } CE_Config;
+
+/* Shared by the controller and draw path, with no dynamic allocation.
+ * Count and window are derived from the registry, not hardcoded row numbers. */
+static inline unsigned ce_config_row_count(const CE_Config *c)
+{
+    if(!c)return 0;
+    return c->page==CE_CONFIG?CE_ROOT_ROWS:c->page==CE_CALIBRATION?CE_CAL_ROWS:0;
+}
+static inline unsigned ce_config_visible_rows(unsigned count)
+{return count<CE_OVERLAY_ROWS?count:CE_OVERLAY_ROWS;}
+static inline unsigned ce_config_first_visible(unsigned count,unsigned row,unsigned first)
+{
+    unsigned n=ce_config_visible_rows(count);
+    if(!n||row>=count)return 0;
+    if(first>count-n)first=count-n;
+    if(row<first)first=row;
+    if(row-first>=n)first=row-n+1;
+    return first;
+}
+CE_RootAction ce_config_root_action(unsigned row);
 
 /* Enter from the confirmed active presentation. No factory reset or mode set. */
 int ce_config_open(CE_Config *c, CE_VideoMode mode, const CE_Profile *active);
