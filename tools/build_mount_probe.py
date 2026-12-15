@@ -2,8 +2,9 @@
 """Build an isolated one-shot Rev1 UDATA mount/unmount diagnostic for Rev0.
 
 Requires GNU i386 binutils (as, ld, nm, objcopy; Linux/WSL). The diagnostic
-never enumerates, loads or modifies save contents; native game behavior
-continues. This is NOT the dual-save runtime patch.
+does not load or modify save contents. The optional --scan mode uses the
+native save search APIs read-only to count foreign entries. Neither mode
+changes native game slots. This is NOT the dual-save runtime patch.
 """
 import argparse
 import hashlib
@@ -81,12 +82,36 @@ def put32(data, off, value):
 def digest(data):
     return hashlib.sha1(struct.pack("<I", len(data)) + data).digest()
 
-def make_payload():
+SCAN = SHIM.with_name("scan_probe_rev0.S")
+MOUNT_STATE = struct.pack("<6I", MAGIC, 0, 0xffffffff, 0xffffffff, 0, 0)
+SCAN_STATE = MOUNT_STATE + struct.pack("<6I", 0, 0, 0xffffffff,
+                                       0xffffffff, 0xffffffff, 0x314e4353)
+
+def verify_scan_dependencies(data):
+    # Match the exact Rev0 native enumeration call sites and TLS helpers.
+    for site, target in ((0x131391, 0x1935fe), (0x131599, 0x193708),
+                         (0x1315a5, 0x19374f), (0x1315c4, 0x19374f)):
+        off = site - BASE
+        require(data[off:off+1] == b"\xe8" and
+                site+5+struct.unpack_from("<i", data, off+1)[0] == target,
+                f"unexpected native search call at {site:08X}")
+    for va, sig in ((0x1935fe, "558bec81ec04010000"),
+                    (0x193708, "568b74240857ff742410ff7604"),
+                    (0x19374f, "8b4c24048b1133c081fa"),
+                    (0x192102, "640fb605240000003c027306"),
+                    (0x19212a, "640fb605240000003c027306")):
+        expected = bytes.fromhex(sig)
+        require(data[va-BASE:va-BASE+len(expected)] == expected,
+                f"unexpected native helper at {va:08X}")
+
+def make_payload(scan=False):
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         src, obj, elf, raw = (tmp / name for name in
                                ("probe.S", "probe.o", "probe.elf", "probe.bin"))
-        src.write_text(SHIM.read_text(encoding="utf-8") + "\n" + WRAPPER,
+        wrapper = SCAN.read_text(encoding="utf-8") if scan else WRAPPER
+        expected_state = SCAN_STATE if scan else MOUNT_STATE
+        src.write_text(SHIM.read_text(encoding="utf-8") + "\n" + wrapper,
                        encoding="utf-8")
         subprocess.run(["as", "--32", "-o", str(obj), str(src)], check=True)
         subprocess.run(["ld", "-m", "elf_i386", "-Ttext", hex(VA),
@@ -103,13 +128,12 @@ def make_payload():
                        ("crystal_probe_hook", "crystal_probe_state"))
         require(symbols["crystal_mount_rev1"] == VA, "unexpected mount placement")
         require(VA <= hook < state < VA + len(payload) <= VA + PAGE, "bad payload bounds")
-        require(payload[state-VA:state-VA+24] ==
-                struct.pack("<6I", MAGIC, 0, 0xffffffff, 0xffffffff, 0, 0),
+        require(payload[state-VA:state-VA+len(expected_state)] == expected_state,
                 "incorrect diagnostic state")
         require(payload[hook-VA:hook-VA+2] == b"\x9c\x60", "hook preservation mismatch")
         return payload, hook, state
 
-def install(cert_patched, payload, hook, state):
+def install(cert_patched, payload, hook, state, scan=False):
     b = bytearray(cert_patched)
     require(len(b) == RAW and b[:4] == b"XBEH", "unexpected base file")
     require((u32(b, 0x104), u32(b, 0x108), u32(b, 0x10C),
@@ -124,8 +148,11 @@ def install(cert_patched, payload, hook, state):
     require(NEW_REF+4 <= u32(b, 0x13C)-BASE, "header PE overlap")
     require(VA % PAGE == 0 and RAW % PAGE == 0 and 0 < len(payload) <= PAGE,
             "new section alignment/size mismatch")
-    require(VA <= hook < state < VA+len(payload) and state+24 <= VA+len(payload),
-            "invalid payload symbols")
+    state_size = len(SCAN_STATE if scan else MOUNT_STATE)
+    require(VA <= hook < state < VA+len(payload) and
+            state+state_size <= VA+len(payload), "invalid payload symbols")
+    if scan:
+        verify_scan_dependencies(b)
     ranges = []
     for i in range(OLD_COUNT):
         off = OLD_TABLE+i*ENTRY_SIZE
@@ -186,16 +213,27 @@ def main():
     p.add_argument("--root", type=Path, default=ROOT)
     p.add_argument("--output", type=Path, help="new diagnostic XBE; never overwrites")
     p.add_argument("--link-test", action="store_true", help="assemble only; no source XBEs needed")
+    p.add_argument("--scan", action="store_true",
+                   help="mount and count foreign saves read-only before unmount")
     args = p.parse_args()
-    payload, hook, state = make_payload()
+    payload, hook, state = make_payload(args.scan)
     report = {"diagnostic_only": True, "section_va": hex(VA), "payload_bytes": len(payload),
               "hook_va": hex(hook), "state_va": hex(state),
               "state_fields": ["magic_CMT1", "phase", "mount_error", "unmount_error",
                                "owned", "drive_ascii"],
               "not_attempted": "FFFFFFFF", "complete_phase": 2}
+    report["foreign_scan"] = args.scan
+    if args.scan:
+        report["state_fields"] += ["foreign_count", "scan_status",
+                                   "search_last_error", "close_result",
+                                   "close_last_error", "magic_SCN1"]
+        report["scan_status_values"] = {"0": "not_attempted", "2": "exhausted",
+                                        "3": "limit_reached", "4": "search_error"}
+        report["count_cap"] = 256
+        report["close_failure_policy"] = "retain mount; reboot before further tests"
     if not args.link_test:
         original, _ = certificate_build(args.root)
-        patched = install(original, payload, hook, state)
+        patched = install(original, payload, hook, state, scan=args.scan)
         report.update(crc32=f"{zlib.crc32(patched):08X}", bytes=len(patched),
                       native_save_paths_unchanged=True, verified_section_digests=32)
         if args.output:

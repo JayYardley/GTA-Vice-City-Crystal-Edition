@@ -254,3 +254,72 @@ directory-link access, not native foreign-save signature validation or
 SCM compatibility. The next runtime gate is a load-only foreign scan
 with explicitly routed validation and read calls; leave native writer and
 delete paths untouched.
+
+
+## Foreign-save count probe (opt-in, 2026-12-15)
+
+The certificate remains data only: the existing alternate ID/key fields
+are used, and the section table relocation in the prior probe is header
+metadata only. The new assembly executes in .crdiag, never in the header.
+The original mount-only mode remains available and unchanged by default.
+
+The clean Rev0 XBE was re-read to resolve these APIs directly from native
+enumeration call sites, including callee cleanup and the error helpers:
+
+| Rev0 helper | VA | ABI |
+|---|---:|---|
+| XFindFirstSaveGame | 001935FE | stdcall(root, find_data), ret 8 |
+| XFindNextSaveGame | 00193708 | stdcall(handle, find_data), ret 8 |
+| XFindClose | 0019374F | stdcall(handle), ret 4 |
+| GetLastError | 00192102 | no args |
+| SetLastError | 0019212A | stdcall(error), ret 4 |
+
+The native search routines match the corresponding Rev1 bodies up to
+relocations. The native entry filter at 001930EE opens SaveMeta.xbx
+with GENERIC_READ and OPEN_EXISTING and closes its internal handle.
+The new probe calls the native search API only after a successful owned
+mount, uses a zeroed 0x400-byte private stack buffer (larger than the
+observed native find-data accesses), and never opens Data.b, edits slot
+arrays, redirects U:, or invokes a save/delete function. It counts up
+to 256 results, not just the eight visible menu slots. A count of 256
+with status 3 means at least 256, not proven exhaustion.
+
+Search last-error is cleared before each search/close call to avoid
+confusing stale errors with exhaustion. Incoming Win32 last-error,
+registers and flags are restored before the original prologue is replayed.
+A search handle is closed on every path after a successful first result.
+If the close fails, the probe deliberately retains the mount ownership
+token and does not attempt unmount; reboot before another test.
+
+Build the optional scan variant separately from the mount-only build:
+
+    python3 tools/build_mount_probe.py --scan --link-test
+    python3 tools/build_mount_probe.py --scan --output crystal-scan-probe.xbe
+
+The state address is emitted by the builder. The first six DWORDs match
+the mount-only state, with six additional DWORDs at relative offsets:
+
+| Offset | Meaning |
+|---|---|
+| +0x18 | Foreign results counted |
+| +0x1C | Scan status: 0 not attempted, 2 exhausted, 3 capped, 4 search error |
+| +0x20 | Raw search last-error (FFFFFFFF not captured; 18 is exhaustion) |
+| +0x24 | Native close result (FFFFFFFF not attempted; 0 failed) |
+| +0x28 | Close last-error, captured only on close failure |
+| +0x2C | SCN1 magic (314E4353) |
+
+For the two supplied foreign save folders, expected outcome after
+installation on a test HDD: count 2, scan status 2, error 18, close
+nonzero, mount/unmount errors 0, ownership 0. This depends on the native
+metadata filter accepting both saves. A different count is diagnostic,
+not proof of Data.b corruption. An empty foreign root may report error
+18 and count 0; other first-search errors are kept raw. Verify native
+menus and all save files remain unchanged. Neither probe constitutes
+runtime loading or genuine Rev1 SCM conversion.
+
+Qualification: the scan wrapper was assembled with GNU as in i386 mode
+and its relocations/stack cleanup were inspected. An attempt to execute a
+mocked i386 harness was blocked by the host's ELF32 execution restriction.
+No native search execution, complete scan XBE build, xemu or console test
+is claimed. The builder verifies the exact clean-source CRCs, helper
+fingerprints, hook bytes, section bounds and all output section digests.
