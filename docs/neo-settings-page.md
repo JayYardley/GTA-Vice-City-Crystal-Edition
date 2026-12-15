@@ -1,5 +1,7 @@
 # Rev0 native Display settings page and session guard
 
+> **Updated layout (2026-12-16):** [Display slot reuse and HUD/radar policy](neo-display-slot-reuse.md) authorizes reuse of the last two Display positions. The previous prohibition against repurposing a Display option is superseded for Radar/HUD only. Page/owner/lifetime guard requirements remain unchanged.
+
 Clean original Rev0 decoded independently from GitHub: 3,067,904 bytes,
 CRC32 83A9CDC8. All addresses are VAs. No patch installed.
 

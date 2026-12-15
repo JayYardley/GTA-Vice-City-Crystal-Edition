@@ -1,5 +1,7 @@
 # Rev0 authored Display menu and separate Crystal Config row
 
+> **Superseded integration route (2026-12-16):** use the five existing Display slots as described in [Display slot reuse and HUD/radar policy](neo-display-slot-reuse.md). The sixth-row controller and its tests below remain historical source evidence; do not install its terminal-Down interception as the new entry path.
+
 Status: source-level row rendering/focus handoff, with mock-session host
 fixture passing. No retail patch, menu row coordinates, authored focus
 read, installed hook, new XBE or Xbox runtime test is claimed.

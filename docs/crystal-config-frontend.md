@@ -1,5 +1,7 @@
 # Crystal Config — native frontend and calibration controller
 
+> **Updated menu layout (2026-12-16):** [Display slot reuse and HUD/radar policy](neo-display-slot-reuse.md) supersedes the earlier extra-row approach. Preserve the original functions, but move HUD Mode to the old Radar slot and Radar Mode into Crystal Config.
+
 Status: source implementation and host tests; retail menu/asset audit.
 No injected menu entry, no XBE build, no emulator or hardware claim.
 

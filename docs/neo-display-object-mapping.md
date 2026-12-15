@@ -1,5 +1,7 @@
 # Rev0 Display scene-object mapping
 
+> **Updated integration target (2026-12-16):** [Display slot reuse and HUD/radar policy](neo-display-slot-reuse.md) removes the requirement to prove a sixth empty rectangle. Retain these diagnostics for validating the two existing slot presentations and their highlight; do not continue extra-row-specific investigation unless separately needed.
+
 Continuation of a0a3110. Source-level diagnostic and static retail evidence,
 not a live focus token, installed hook or playable calibration XBE.
 
