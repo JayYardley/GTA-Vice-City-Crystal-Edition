@@ -9,7 +9,7 @@ static struct {unsigned address,value;} words[]={
     {0x5a4b68,0x2b2690},{0x5a4b6c,RES},{0x5a4bb4,0x101},
     {0x5ac2c0,1},{0x5ac2e0,2},{0x5ac2e4,3},{0x5ac2e8,4},{0x5ac2f0,5},
     {0x3c70e8,CAM},{0x5aacd4,CAM},{CAM+0x60,RASTER},
-    {RASTER+0x0c,1280},{RASTER+0x10,720},{0x2c0908,1280},{0x2c090c,720},
+    {RASTER+0x0c,1280},{RASTER+0x10,720},{0x2c090c,1280},{0x2c0908,720},
     {0x5ac2d8,0x3e800000},{CAM+0x80,0x3f000000}
 };
 static unsigned reads,fail_address,change_address,change_count;
