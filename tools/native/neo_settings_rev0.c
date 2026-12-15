@@ -17,8 +17,9 @@ int ce_rev0_settings_capture(CE_NeoRead32 read,void *ctx,
     if(!read(ctx,MAIN+0x4c,&v)||!(v&255u))return 0;
     EXPECT(MAIN+0x6b0,CE_NEO_DISPLAY_PAGE);
     EXPECT(MAIN+0x6b4,CE_NEO_DISPLAY_PAGE);
-    EXPECT(0x2c0908u,p.width);
-    EXPECT(0x2c090cu,p.height);
+    /* Rev0 screen globals: width at +0xC, height at +0x8. */
+    EXPECT(0x2c090cu,p.width);
+    EXPECT(0x2c0908u,p.height);
     EXPECT(MAIN+0x6b0,CE_NEO_DISPLAY_PAGE);
     EXPECT(MAIN+0x6b4,CE_NEO_DISPLAY_PAGE);
     EXPECT(MAIN+4,p.resource);
