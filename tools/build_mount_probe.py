@@ -4,7 +4,9 @@
 Requires GNU i386 binutils (as, ld, nm, objcopy; Linux/WSL). The diagnostic
 does not load or modify save contents. The optional --scan mode uses the
 native save search APIs read-only to count foreign entries. Neither mode
-changes native game slots. This is NOT the dual-save runtime patch.
+changes native game slots. The --read-probe mode additionally reads a
+bounded prefix of up to eight foreign Data.b files. This is NOT the
+dual-save runtime patch.
 """
 import argparse
 import hashlib
@@ -83,6 +85,8 @@ def digest(data):
     return hashlib.sha1(struct.pack("<I", len(data)) + data).digest()
 
 SCAN = SHIM.with_name("scan_probe_rev0.S")
+READ = SHIM.with_name("read_probe_rev0.S")
+READ_STATE = struct.pack("<2I", 0x31304452, 8) + bytes(8 * 52)
 MOUNT_STATE = struct.pack("<6I", MAGIC, 0, 0xffffffff, 0xffffffff, 0, 0)
 SCAN_STATE = MOUNT_STATE + struct.pack("<6I", 0, 0, 0xffffffff,
                                        0xffffffff, 0xffffffff, 0x314e4353)
@@ -104,16 +108,38 @@ def verify_scan_dependencies(data):
         require(data[va-BASE:va-BASE+len(expected)] == expected,
                 f"unexpected native helper at {va:08X}")
 
-def make_payload(scan=False):
+def verify_read_dependencies(data):
+    # XGAME_FIND_DATA path construction, trailing slash and termination;
+    # SDK CreateFileA / ReadFile / CloseHandle, proven native call sites.
+    for va, sig in (
+        (0x19311f, "8d96400100002bd18a19881c0a4184db75f6"),
+        (0x193157, "c681400100005c889941010000"),
+        (0x1931de, "c68341010000008b45fc5f5b5ec9c2"),
+        (0x1911f8, "558bec83ec208b45184853568b750c"),
+        (0x191665, "558bec83ec105356578b7d1433db"),
+        (0x1921d4, "ff742404ff156cdf280085c07c05"),
+        (0x1931a2, "e851e0ffff"),
+        (0x192f48, "e818e7ffff"),
+        (0x1931d9, "e8f6efffff"),
+    ):
+        expected = bytes.fromhex(sig)
+        require(data[va-BASE:va-BASE+len(expected)] == expected,
+                f"unexpected read-probe dependency at {va:08X}")
+
+def make_payload(scan=False, read_probe=False):
+    require(not read_probe or scan, "read probe requires scan")
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         src, obj, elf, raw = (tmp / name for name in
                                ("probe.S", "probe.o", "probe.elf", "probe.bin"))
         wrapper = SCAN.read_text(encoding="utf-8") if scan else WRAPPER
+        if read_probe:
+            wrapper += "\n" + READ.read_text(encoding="utf-8")
         expected_state = SCAN_STATE if scan else MOUNT_STATE
         src.write_text(SHIM.read_text(encoding="utf-8") + "\n" + wrapper,
                        encoding="utf-8")
-        subprocess.run(["as", "--32", "-o", str(obj), str(src)], check=True)
+        as_flags = ["--defsym", "CRYSTAL_READ_PROBE=1"] if read_probe else []
+        subprocess.run(["as", "--32", *as_flags, "-o", str(obj), str(src)], check=True)
         subprocess.run(["ld", "-m", "elf_i386", "-Ttext", hex(VA),
                         "-e", "crystal_probe_hook", "-o", str(elf), str(obj)], check=True)
         subprocess.run(["objcopy", "-O", "binary", "-j", ".text", str(elf), str(raw)],
@@ -131,9 +157,17 @@ def make_payload(scan=False):
         require(payload[state-VA:state-VA+len(expected_state)] == expected_state,
                 "incorrect diagnostic state")
         require(payload[hook-VA:hook-VA+2] == b"\x9c\x60", "hook preservation mismatch")
+        if read_probe:
+            read_state = symbols["crystal_read_state"]
+            read_entry = symbols["crystal_read_entry"]
+            require(state+len(SCAN_STATE) <= read_entry < read_state,
+                    "unexpected read probe placement")
+            require(read_state-VA+len(READ_STATE) == len(payload) and
+                    payload[read_state-VA:] == READ_STATE, "read state mismatch")
         return payload, hook, state
 
-def install(cert_patched, payload, hook, state, scan=False):
+def install(cert_patched, payload, hook, state, scan=False, read_probe=False):
+    require(not read_probe or scan, "read probe requires scan")
     b = bytearray(cert_patched)
     require(len(b) == RAW and b[:4] == b"XBEH", "unexpected base file")
     require((u32(b, 0x104), u32(b, 0x108), u32(b, 0x10C),
@@ -153,6 +187,9 @@ def install(cert_patched, payload, hook, state, scan=False):
             state+state_size <= VA+len(payload), "invalid payload symbols")
     if scan:
         verify_scan_dependencies(b)
+    if read_probe:
+        verify_read_dependencies(b)
+        require(payload.endswith(READ_STATE), "read state tail mismatch")
     ranges = []
     for i in range(OLD_COUNT):
         off = OLD_TABLE+i*ENTRY_SIZE
@@ -215,8 +252,12 @@ def main():
     p.add_argument("--link-test", action="store_true", help="assemble only; no source XBEs needed")
     p.add_argument("--scan", action="store_true",
                    help="mount and count foreign saves read-only before unmount")
+    p.add_argument("--read-probe", action="store_true",
+                   help="scan and read only the first 523 bytes of up to eight foreign Data.b files")
     args = p.parse_args()
-    payload, hook, state = make_payload(args.scan)
+    if args.read_probe:
+        args.scan = True
+    payload, hook, state = make_payload(args.scan, args.read_probe)
     report = {"diagnostic_only": True, "section_va": hex(VA), "payload_bytes": len(payload),
               "hook_va": hex(hook), "state_va": hex(state),
               "state_fields": ["magic_CMT1", "phase", "mount_error", "unmount_error",
@@ -231,9 +272,24 @@ def main():
                                         "3": "limit_reached", "4": "search_error"}
         report["count_cap"] = 256
         report["close_failure_policy"] = "retain mount; reboot before further tests"
+    if args.read_probe:
+        report["scan_status_values"]["5"] = "data_handle_close_failed"
+        report["read_probe"] = {
+            "state_va": hex(VA+len(payload)-len(READ_STATE)),
+            "magic": "RD01", "record_count": 8, "record_stride": 52,
+            "first_record_offset": 8, "prefix_bytes": 0x20b,
+            "record_fields": ["directory_ascii_16", "status", "io_last_error",
+                              "bytes_read", "first_block_size", "scr_tag",
+                              "global_size", "embedded_jump", "close_result", "close_last_error"],
+            "status_values": {"0": "not_attempted", "1": "rejected_path",
+                              "2": "open_failed", "3": "read_failed",
+                              "4": "short_read", "5": "prefix_read"},
+            "warning": "prefix only; no signature, checksum, or gameplay validation",
+        }
     if not args.link_test:
         original, _ = certificate_build(args.root)
-        patched = install(original, payload, hook, state, scan=args.scan)
+        patched = install(original, payload, hook, state, scan=args.scan,
+                          read_probe=args.read_probe)
         report.update(crc32=f"{zlib.crc32(patched):08X}", bytes=len(patched),
                       native_save_paths_unchanged=True, verified_section_digests=32)
         if args.output:

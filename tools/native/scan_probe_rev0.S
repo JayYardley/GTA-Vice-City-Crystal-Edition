@@ -1,6 +1,7 @@
 /* One-shot read-only foreign save enumeration. Linked after mount shim.
  * Preserves incoming registers, flags and Win32 last-error value.
- * No game slot arrays, save writers, or Data.b payloads are touched.
+ * No game slot arrays or save writers are touched. With CRYSTAL_READ_PROBE,
+ * only a bounded read from each of the first eight foreign Data.b files occurs.
  */
 .intel_syntax noprefix
 .code32
@@ -38,6 +39,18 @@ crystal_probe_hook:
     je .Lfirst_failed
     mov esi, eax
     mov dword ptr [crystal_probe_state+24], 1
+.Lscan_read_entry:
+.ifdef CRYSTAL_READ_PROBE
+    mov ecx, [crystal_probe_state+24]
+    dec ecx
+    cmp ecx, 8
+    jae .Lscan_next
+    call crystal_read_entry
+    test eax, eax
+    jz .Lscan_next
+    mov dword ptr [crystal_probe_state+28], 5
+    jmp .Lscan_close
+.endif
 .Lscan_next:
     cmp dword ptr [crystal_probe_state+24], 256
     jae .Lscan_limit
@@ -49,7 +62,7 @@ crystal_probe_hook:
     test eax, eax
     jz .Lnext_failed
     inc dword ptr [crystal_probe_state+24]
-    jmp .Lscan_next
+    jmp .Lscan_read_entry
 .Lscan_limit:
     mov dword ptr [crystal_probe_state+28], 3
     jmp .Lscan_close
@@ -81,6 +94,10 @@ crystal_probe_hook:
     mov dword ptr [crystal_probe_state+28], 2
 .Lscan_release:
     add esp, 0x400
+.ifdef CRYSTAL_READ_PROBE
+    cmp dword ptr [crystal_probe_state+28], 5
+    je .Lscan_complete
+.endif
     push offset crystal_probe_state+16
     call crystal_unmount_rev1
     mov [crystal_probe_state+12], eax
