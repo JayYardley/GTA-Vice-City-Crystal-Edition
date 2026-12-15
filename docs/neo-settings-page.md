@@ -49,7 +49,10 @@ Reproduce static guard against the clean binary with:
     python tools/audit_neo_settings.py source/Rev0/34903733.xbe
 
 Seven region CRCs, eight direct call destinations and page write bytes
-were independently derived from the clean binary. The wrapper and
-new capture fixture still require local execution. No new runtime
-claim; native Settings row, font/HUD binding, actual game presentation
+were independently derived from the clean binary. The Python wrapper still requires execution against a locally mounted
+full XBE. The capture fixture and updated integrated session fixture
+both PASS on local source copies, with matching type declarations and
+mocked native callbacks. The new capture module also compiles as
+freestanding i386 -Os: 605 bytes text/rodata, zero data/BSS, no undefined
+symbols. No new runtime claim; native Settings row, font/HUD binding, actual game presentation
 application and INI persistence remain outstanding.
