@@ -22,6 +22,7 @@ Crystal Edition aims to preserve the vanilla experience while improving on its p
 
 
 **Stock 480p performance measurements:**
-<img width="778" height="148" alt="image" src="https://github.com/user-attachments/assets/05d5ad9a-ff44-4767-b890-e6ae27fa3cf6" />
+<img width="778" height="148" alt="Capture" src="https://github.com/user-attachments/assets/a2e0ae53-b4e6-43c9-a9d6-6adbd339cc72" />
+
 
 **Patched 480p performance measurements:**
