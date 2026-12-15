@@ -62,6 +62,19 @@ Rev0 native U:\ pointer has references at 001311F2, 0013138D,
 path redirect. Do not globally replace U:\, because that risks directing
 writes to foreign storage. Prefer explicit root per read operation.
 
+## Interaction with mod save environments
+
+The ordinary native/foreign bank selection below is the no-mod (vanilla)
+policy. When any mod is enabled, the pinned mod-configuration bank is the
+only visible and writable bank. Retain the same title identity and native
+signature validation. Never use vanilla or foreign enumeration as a fallback
+for an empty, inaccessible or invalid mod bank. Resolve and validate the
+physical storage scope for every load/save/overwrite/delete operation,
+including the original eight-slot UI consumers. The selected private storage
+layout remains subject to native API and dashboard qualification; do not
+redirect U: globally or create a new title ID per mod. See
+native-mod-loader-plan.md for bank identity, revision handling, and tests.
+
 ## Runtime policy and qualification
 
 - Keep native arrays at eight entries. Use a source bank selector in Load
