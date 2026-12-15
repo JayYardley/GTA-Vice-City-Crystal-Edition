@@ -1,8 +1,12 @@
 # Expandable native injection reserve
 
 Status: host-side builder implemented; local synthetic structural tests
-passed. Actual R02 fixture tests supplied; not a calibration-enabled
-build, and not emulator/hardware qualified.
+passed. An independent in-memory byte-level implementation also grew the
+actual archived R02 binary twice, verified all 32 digests on each image,
+and checked every existing byte outside the four permitted header fields.
+The repository Python fixture tests are supplied but were not executed
+against the actual fixture in the local host environment. Not a
+calibration-enabled build; not emulator/hardware qualified.
 
 Grimdoomer's [XboxImageXploder](https://github.com/grimdoomer/XboxImageXploder)
 is the reference tool for adding native code/data sections. The existing
@@ -19,7 +23,10 @@ or moving the already linked payload. The XBE section digest follows the
 
 Initial capacity is 516 KiB total: 512 KiB of new capacity beyond the
 existing 4 KiB page. Existing R02 helper offsets and hook targets do not
-move. The new file length is 3,596,288 bytes. All of the reserve is
+move. The new file length is 3,596,288 bytes (CRC32 1875ED29). Growing the
+unchanged expanded image to 1024 KiB extra produces 4,120,576 bytes
+(CRC32 B2DD2F51). These checksums apply only to the archived R02 baseline
+with no further injections. All of the reserve is
 file-backed, preloaded, executable and read-only (flags 6). Update image
 size, section virtual/raw sizes and the affected digest only. Revalidate
 all 32 section digests, original section bounds and byte preservation.

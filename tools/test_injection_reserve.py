@@ -2,6 +2,7 @@
 """Run structural reserve tests against the archived R02 XBE."""
 import struct
 import unittest
+import zlib
 from pathlib import Path
 import build_injection_reserve as r
 
@@ -18,6 +19,8 @@ class ReserveTests(unittest.TestCase):
         self.assertEqual(r.inspect(self.original), 0x1000)
         self.assertEqual(r.inspect(self.expanded), 0x81000)
         self.assertEqual(len(self.expanded), 0x36e000)
+        self.assertEqual(zlib.crc32(self.expanded), 0x1875ED29)
+        self.assertEqual(zlib.crc32(r.grow(self.expanded, 1024*1024)), 0xB2DD2F51)
         self.assertEqual(self.expanded[r.RAW:r.RAW+r.PAGE], self.original[r.RAW:])
         self.assertFalse(any(self.expanded[r.RAW+r.PAGE:]))
         self.assertEqual(r.grow(self.expanded), self.expanded)
