@@ -19,7 +19,7 @@ void ce_neo_session_abort(CE_NeoSession *s)
     if(!s||s->busy)return;
     ce_config_abort(&s->config);
     ce_neo_abort(&s->router);
-    s->drawn=s->seen_epoch=0;
+    s->drawn=s->seen_epoch=0;s->radar=0;
 }
 static int state(const CE_NeoSession *s)
 {
@@ -33,13 +33,15 @@ static int leave(CE_NeoSession *s,int dirty)
     /* An input edge must not fall through to the parent during handoff.
      * Even if entry release was not reached, wait for a fresh neutral sample.
      * Actual native owner loss instead takes the immediate abort path. */
-    s->router.phase=CE_NEO_EXIT_RELEASE;
+    s->router.phase=CE_NEO_EXIT_RELEASE;s->radar=0;
     if(dirty)s->quarantined=1;
     return state(s);
 }
-int ce_neo_session_open(CE_NeoSession *s,const CE_NeoSessionProof *p,
-                        const CE_Profile *active,const CE_NeoSessionOps *ops)
+int ce_neo_session_open_radar(CE_NeoSession *s,const CE_NeoSessionProof *p,
+                        const CE_Profile *active,const CE_NeoSessionOps *ops,const CE_NeoRadarOps *radar)
 {
+    unsigned mode=~0u;
+    int read_result;
     if(!s||s->busy||s->quarantined||s->ui.poisoned||s->ui.im.dirty||
        s->ui.im.live||s->ui.busy||s->router.phase!=CE_NEO_FREE||
        !valid(p)||!active||active->width!=p->width||active->height!=p->height||
@@ -47,9 +49,21 @@ int ce_neo_session_open(CE_NeoSession *s,const CE_NeoSessionProof *p,
         return 0;
     if(!ce_config_open(&s->config,p->mode,active))return 0;
     if(!ce_neo_begin(&s->router)){ce_config_abort(&s->config);return 0;}
-    s->proof=*p;s->ops=ops;s->drawn=s->seen_epoch=0;
+    s->proof=*p;s->ops=ops;s->drawn=s->seen_epoch=0;s->radar=0;
+    if(radar&&radar->read&&radar->commit){
+        s->busy=1;
+        read_result=radar->read(radar->ctx,&s->proof,&mode);
+        s->busy=0;
+        if(read_result==CE_NEO_OK&&ce_config_enable_radar(&s->config,mode))s->radar=radar;
+        else if(read_result!=CE_NEO_OK&&read_result!=CE_NEO_FAILED&&read_result!=CE_NEO_ABSENT){
+            ce_neo_session_abort(s);s->quarantined=1;return 0;
+        }
+    }
     return 1;
 }
+int ce_neo_session_open(CE_NeoSession *s,const CE_NeoSessionProof *p,
+                        const CE_Profile *active,const CE_NeoSessionOps *ops)
+{return ce_neo_session_open_radar(s,p,active,ops,0);}
 int ce_neo_session_sync(CE_NeoSession *s,const CE_NeoSessionProof *p)
 {
     if(!s||s->busy)return CE_SESSION_IDLE;
@@ -80,6 +94,14 @@ int ce_neo_session_poll(CE_NeoSession *s,const CE_NeoSessionProof *p,
     s->drawn=0; /* new input requires a successfully rendered current page */
     action=ce_config_step(&s->config,input);
     if(action==CE_EXIT)return leave(s,0);
+    if(action==CE_RADAR_REQUEST){
+        if(!s->radar||!s->radar->commit)return leave(s,1);
+        s->busy=1;
+        r=s->radar->commit(s->radar->ctx,&s->proof,s->config.radar_mode,s->config.radar_next);
+        s->busy=0;
+        if(r!=CE_NEO_OK&&r!=CE_NEO_FAILED)return leave(s,1);
+        if(!ce_config_radar_ack(&s->config,r==CE_NEO_OK))return leave(s,1);
+    }
     if(action==CE_APPLY_REQUEST){
         s->busy=1;
         r=s->ops->commit(s->ops->ctx,&s->proof,&s->config.entry,

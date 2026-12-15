@@ -1,25 +1,26 @@
 #ifndef CE_CRYSTAL_CONFIG_H
 #define CE_CRYSTAL_CONFIG_H
 #include "screen_defaults.h"
+#include "radar_mode.h"
 
 typedef enum { CE_CLOSED, CE_CONFIG, CE_CALIBRATION } CE_ConfigPage;
 typedef enum { CE_UP, CE_DOWN, CE_LEFT, CE_RIGHT, CE_SELECT, CE_BACK, CE_TOGGLE_OVERLAY, CE_MOVE_OVERLAY } CE_Input;
-typedef enum { CE_NO_CHANGE, CE_PREVIEW, CE_RESTORE, CE_APPLY_REQUEST, CE_EXIT } CE_Result;
+typedef enum { CE_NO_CHANGE, CE_PREVIEW, CE_RESTORE, CE_APPLY_REQUEST, CE_EXIT, CE_RADAR_REQUEST } CE_Result;
 typedef enum {
     CE_SCALE_X, CE_SCALE_Y, CE_OFFSET_X, CE_OFFSET_Y,
     CE_HUD_X, CE_HUD_Y, CE_ASPECT_LOCK, CE_DISPLAY_ASPECT,
     CE_RESET, CE_APPLY, CE_CANCEL, CE_CAL_ROWS
 } CE_CalRow;
 
-/* Stable action identities, independent of the display order. Append new
- * IDs explicitly; add implemented entries before Back in this one list.
- * Never expose an item until its action and page are ready. */
-typedef enum { CE_ROOT_NONE=0, CE_ROOT_CALIBRATION=1, CE_ROOT_BACK=2 } CE_RootAction;
+/* Stable action IDs and a single ordered registry. Optional rows appear
+ * only when the host has qualified the corresponding backend for this session. */
+typedef enum { CE_ROOT_NONE=0, CE_ROOT_CALIBRATION=1, CE_ROOT_BACK=2, CE_ROOT_RADAR=3 } CE_RootAction;
 #define CE_ROOT_ITEMS(X) \
-    X(CE_ROOT_CALIBRATION, "Screen Calibration") \
-    X(CE_ROOT_BACK, "Back")
-#define CE_ROOT_COUNT(id,label) +1
-enum { CE_ROOT_ROWS=0 CE_ROOT_ITEMS(CE_ROOT_COUNT) };
+    X(CE_ROOT_CALIBRATION, "Screen Calibration", 1) \
+    X(CE_ROOT_RADAR, "Radar Mode", c->radar_available) \
+    X(CE_ROOT_BACK, "Back", 1)
+#define CE_ROOT_COUNT(id,label,enabled) +1
+enum { CE_ROOT_ROWS=0 CE_ROOT_ITEMS(CE_ROOT_COUNT) }; /* maximum */
 #undef CE_ROOT_COUNT
 
 /* 480-line physical reference units; convert with unit_x/unit_y.
@@ -39,6 +40,7 @@ typedef struct {
 typedef struct {
     CE_ConfigPage page;
     unsigned row, pending, apply_failed;
+    unsigned radar_available, radar_mode, radar_next, radar_failed;
     CE_VideoMode mode;
     CE_Profile entry, preview;
     CE_Geometry geometry;
@@ -51,7 +53,9 @@ typedef struct {
 static inline unsigned ce_config_row_count(const CE_Config *c)
 {
     if(!c)return 0;
-    return c->page==CE_CONFIG?CE_ROOT_ROWS:c->page==CE_CALIBRATION?CE_CAL_ROWS:0;
+#define CE_ROOT_ENABLED(id,label,enabled) + !!(enabled)
+    return c->page==CE_CONFIG?(0 CE_ROOT_ITEMS(CE_ROOT_ENABLED)):c->page==CE_CALIBRATION?CE_CAL_ROWS:0;
+#undef CE_ROOT_ENABLED
 }
 static inline unsigned ce_config_visible_rows(unsigned count)
 {return count<CE_OVERLAY_ROWS?count:CE_OVERLAY_ROWS;}
@@ -64,7 +68,20 @@ static inline unsigned ce_config_first_visible(unsigned count,unsigned row,unsig
     if(row-first>=n)first=row-n+1;
     return first;
 }
-CE_RootAction ce_config_root_action(unsigned row);
+static inline CE_RootAction ce_config_root_action(const CE_Config *c,unsigned row)
+{
+    if(!c||c->page!=CE_CONFIG)return CE_ROOT_NONE;
+#define CE_ROOT_FIND(id,label,enabled) if(enabled){if(!row)return id;--row;}
+    CE_ROOT_ITEMS(CE_ROOT_FIND)
+#undef CE_ROOT_FIND
+    return CE_ROOT_NONE;
+}
+static inline const char *ce_config_root_value(const CE_Config *c,unsigned row)
+{return ce_config_root_action(c,row)==CE_ROOT_RADAR?ce_radar_label(c->radar_mode):0;}
+/* Initial session setup only, after a verified read and a bound commit
+ * backend. The controller never writes native settings. */
+int ce_config_enable_radar(CE_Config *c,unsigned mode);
+int ce_config_radar_ack(CE_Config *c,int success);
 
 /* Enter from the confirmed active presentation. No factory reset or mode set. */
 int ce_config_open(CE_Config *c, CE_VideoMode mode, const CE_Profile *active);

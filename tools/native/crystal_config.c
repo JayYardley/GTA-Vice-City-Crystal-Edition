@@ -34,12 +34,6 @@ static void overlay_follow(CE_Config *c)
 {
     c->overlay.first=ce_config_first_visible(ce_config_row_count(c),c->row,c->overlay.first);
 }
-typedef struct { CE_RootAction action; const char *label; } RootItem;
-#define CE_ROOT_ITEM(id,label) {id,label},
-static const RootItem root_items[]={CE_ROOT_ITEMS(CE_ROOT_ITEM)};
-#undef CE_ROOT_ITEM
-CE_RootAction ce_config_root_action(unsigned row)
-{return row<CE_ROOT_ROWS?root_items[row].action:CE_ROOT_NONE;}
 static void root_return(CE_Config *c,CE_RootAction action)
 {
     unsigned i;
@@ -50,7 +44,7 @@ static void root_return(CE_Config *c,CE_RootAction action)
         c->overlay.first=c->overlay.corner=c->overlay.hidden=0;
         overlay_anchor(&c->overlay);
     }
-    for(i=0;i<CE_ROOT_ROWS;i++)if(ce_config_root_action(i)==action){c->row=i;break;}
+    for(i=0;i<ce_config_row_count(c);i++)if(ce_config_root_action(c,i)==action){c->row=i;break;}
     overlay_follow(c);
 }
 static int preview(CE_Config *c, const CE_Profile *p)
@@ -66,6 +60,7 @@ int ce_config_open(CE_Config *c, CE_VideoMode mode, const CE_Profile *active)
     CE_Config n;
     if (!c || !active) return 0;
     n.page=CE_CONFIG; n.row=n.pending=n.apply_failed=0; n.mode=mode; n.entry=*active;
+    n.radar_available=n.radar_mode=n.radar_next=n.radar_failed=0;
     if (!preview(&n,active) || !overlay_init(&n)) return 0;
     *c=n;
     return 1;
@@ -81,7 +76,14 @@ const char *ce_config_label(const CE_Config *c, unsigned row)
         "Vertical position","HUD horizontal margin","HUD vertical margin","Lock aspect ratio",
         "Display aspect ratio","Reset to defaults","Apply","Cancel"};
     if (!c || c->page==CE_CLOSED) return 0;
-    if (c->page==CE_CONFIG) return row<CE_ROOT_ROWS ? root_items[row].label : 0;
+    if (c->page==CE_CONFIG) {
+        switch(ce_config_root_action(c,row)){
+#define CE_ROOT_LABEL(id,label,enabled) case id:return label;
+        CE_ROOT_ITEMS(CE_ROOT_LABEL)
+#undef CE_ROOT_LABEL
+        default:return 0;
+        }
+    }
     return row<CE_CAL_ROWS ? cal[row] : 0;
 }
 int ce_config_aspect(CE_Config *c, float aspect)
@@ -114,8 +116,14 @@ CE_Result ce_config_step(CE_Config *c, CE_Input input)
         return CE_NO_CHANGE;
     }
     if (c->page==CE_CONFIG) {
-        CE_RootAction action=ce_config_root_action(c->row);
+        CE_RootAction action=ce_config_root_action(c,c->row);
         if (input==CE_BACK || (input==CE_SELECT && action==CE_ROOT_BACK)) { c->page=CE_CLOSED; return CE_EXIT; }
+        if(action==CE_ROOT_RADAR&&(input==CE_LEFT||input==CE_RIGHT||input==CE_SELECT)){
+            if(!ce_radar_valid(c->radar_mode))return CE_NO_CHANGE;
+            c->radar_next=ce_radar_cycle(c->radar_mode,input==CE_LEFT?-1:1);
+            c->pending=1;
+            return CE_RADAR_REQUEST;
+        }
         if(input!=CE_SELECT)return CE_NO_CHANGE;
         switch(action){
         case CE_ROOT_CALIBRATION:
@@ -160,7 +168,24 @@ int ce_config_ack(CE_Config *c, int success)
     if (success) { c->entry=c->preview; root_return(c,CE_ROOT_CALIBRATION); }
     return 1;
 }
-void ce_config_abort(CE_Config *c) { if(c) { c->page=CE_CLOSED; c->pending=c->apply_failed=0; } }
+int ce_config_enable_radar(CE_Config *c,unsigned mode)
+{
+    if(!c||c->page!=CE_CONFIG||c->row||c->pending||c->radar_available||
+       !ce_radar_valid(mode))return 0;
+    c->radar_available=1;c->radar_mode=c->radar_next=mode;c->radar_failed=0;
+    return 1;
+}
+int ce_config_radar_ack(CE_Config *c,int success)
+{
+    if(!c||!c->pending||ce_config_root_action(c,c->row)!=CE_ROOT_RADAR||
+       !ce_radar_valid(c->radar_next))return 0;
+    if(success)c->radar_mode=c->radar_next;
+    else c->radar_next=c->radar_mode;
+    c->pending=0;c->radar_failed=!success;
+    return 1;
+}
+void ce_config_abort(CE_Config *c) { if(c) { c->page=CE_CLOSED; c->pending=c->apply_failed=0;
+    c->radar_available=c->radar_failed=0; } }
 
 /* Clip every primitive to legal pixel coordinates; scene may exceed raster. */
 static int clip(float p,float q,float *lo,float *hi)

@@ -24,12 +24,23 @@ typedef struct {
     int (*commit)(void *,const CE_NeoSessionProof *,const CE_Profile *,
                   const CE_Profile *,const CE_Geometry *,const CE_Rect *);
 } CE_NeoSessionOps;
+/* Optional native radar backend; same-thread, non-reentrant. Read returns
+ * CE_NEO_OK only with a valid current preference. Commit must compare
+ * expected old value, persist and publish the new one without altering
+ * HUD master, save data or focus. FAILED means no change; any ambiguous
+ * commit is DIRTY. No backend means no visible Radar Mode row. */
+typedef struct {
+    void *ctx;
+    int (*read)(void *,const CE_NeoSessionProof *,unsigned *);
+    int (*commit)(void *,const CE_NeoSessionProof *,unsigned,unsigned);
+} CE_NeoRadarOps;
 typedef struct {
     CE_Config config;
     CE_NeoRouter router;
     CE_NeoUI ui;
     CE_NeoSessionProof proof;
     const CE_NeoSessionOps *ops;
+    const CE_NeoRadarOps *radar;
     unsigned drawn, busy, quarantined, seen_epoch, epoch;
 } CE_NeoSession;
 enum { CE_SESSION_IDLE=0, CE_SESSION_OWNED=1, CE_SESSION_RELEASED=2,
@@ -39,6 +50,10 @@ enum { CE_SESSION_IDLE=0, CE_SESSION_OWNED=1, CE_SESSION_RELEASED=2,
  * Native gate owner/actions publication remains the caller's responsibility. */
 int ce_neo_session_open(CE_NeoSession *,const CE_NeoSessionProof *,
                         const CE_Profile *,const CE_NeoSessionOps *);
+/* New five-slot entry will use this overload after native qualification.
+ * A read failure (or invalid value) leaves the optional row unavailable. */
+int ce_neo_session_open_radar(CE_NeoSession *,const CE_NeoSessionProof *,
+                        const CE_Profile *,const CE_NeoSessionOps *,const CE_NeoRadarOps *);
 unsigned ce_neo_session_owner(const CE_NeoSession *);
 /* Call at each qualified update/draw boundary, even without input. */
 int ce_neo_session_sync(CE_NeoSession *,const CE_NeoSessionProof *);

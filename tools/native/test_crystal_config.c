@@ -61,18 +61,18 @@ static void root_test(CE_VideoMode m,const CE_Profile *p)
     unsigned i,n,first=0;
     assert(ce_config_open(&c,m,p));
     before=c.preview;
-    assert(ce_config_row_count(&c)==CE_ROOT_ROWS&&CE_ROOT_ROWS==2);
-    assert(ce_config_root_action(0)==CE_ROOT_CALIBRATION);
-    assert(ce_config_root_action(CE_ROOT_ROWS-1)==CE_ROOT_BACK);
-    assert(ce_config_root_action(CE_ROOT_ROWS)==CE_ROOT_NONE);
-    assert(ce_config_step(&c,CE_UP)==CE_NO_CHANGE&&c.row==CE_ROOT_ROWS-1);
+    assert(ce_config_row_count(&c)==2&&CE_ROOT_ROWS==3);
+    assert(ce_config_root_action(&c,0)==CE_ROOT_CALIBRATION);
+    assert(ce_config_root_action(&c,1)==CE_ROOT_BACK);
+    assert(ce_config_root_action(&c,2)==CE_ROOT_NONE);
+    assert(ce_config_step(&c,CE_UP)==CE_NO_CHANGE&&c.row==1);
     assert(ce_config_step(&c,CE_DOWN)==CE_NO_CHANGE&&c.row==0);
     assert(ce_config_step(&c,CE_LEFT)==CE_NO_CHANGE&&!memcmp(&c.preview,&before,sizeof before));
     assert(ce_config_step(&c,CE_SELECT)==CE_PREVIEW);
     ce_config_step(&c,CE_MOVE_OVERLAY);
     ce_config_step(&c,CE_TOGGLE_OVERLAY);
     assert(ce_config_step(&c,CE_BACK)==CE_RESTORE);
-    assert(c.page==CE_CONFIG&&ce_config_root_action(c.row)==CE_ROOT_CALIBRATION);
+    assert(c.page==CE_CONFIG&&ce_config_root_action(&c,c.row)==CE_ROOT_CALIBRATION);
     assert(!c.overlay.hidden&&!c.overlay.corner&&!c.overlay.first);
     assert(!memcmp(&c.preview,&before,sizeof before));
     ce_config_step(&c,CE_UP);
@@ -97,6 +97,32 @@ static void root_test(CE_VideoMode m,const CE_Profile *p)
     assert(ce_config_first_visible(0,0,~0u)==0);
     assert(ce_config_first_visible(12,11,~0u)==7);
 }
+static void radar_test(CE_VideoMode m,const CE_Profile *p)
+{
+    CE_Config c;
+    unsigned i;
+    assert(ce_config_open(&c,m,p)&&!ce_config_enable_radar(&c,3));
+    assert(ce_config_enable_radar(&c,CE_RADAR_BLIPS_ONLY));
+    assert(!ce_config_enable_radar(&c,CE_RADAR_OFF)&&ce_config_row_count(&c)==3);
+    assert(ce_config_root_action(&c,1)==CE_ROOT_RADAR);
+    assert(!strcmp(ce_config_label(&c,1),"Radar Mode"));
+    assert(!strcmp(ce_config_root_value(&c,1),"Blips Only"));
+    ce_config_step(&c,CE_DOWN);
+    assert(ce_config_step(&c,CE_RIGHT)==CE_RADAR_REQUEST&&c.radar_next==CE_RADAR_OFF);
+    assert(c.radar_mode==CE_RADAR_BLIPS_ONLY&&ce_config_step(&c,CE_BACK)==CE_NO_CHANGE);
+    assert(!ce_config_ack(&c,1)&&ce_config_radar_ack(&c,0)&&c.radar_failed);
+    assert(c.radar_mode==CE_RADAR_BLIPS_ONLY&&!c.pending);
+    assert(ce_config_step(&c,CE_RIGHT)==CE_RADAR_REQUEST&&ce_config_radar_ack(&c,1));
+    assert(c.radar_mode==CE_RADAR_OFF&&!c.radar_failed);
+    for(i=0;i<3;i++){assert(ce_config_step(&c,CE_LEFT)==CE_RADAR_REQUEST);
+        assert(ce_config_radar_ack(&c,1));}
+    assert(c.radar_mode==CE_RADAR_OFF);
+    ce_config_step(&c,CE_UP);assert(ce_config_step(&c,CE_SELECT)==CE_PREVIEW);
+    assert(ce_config_step(&c,CE_BACK)==CE_RESTORE&&c.row==0);
+    assert(ce_config_row_count(&c)==3&&c.radar_mode==CE_RADAR_OFF);
+    ce_config_step(&c,CE_UP);assert(c.row==2&&ce_config_step(&c,CE_SELECT)==CE_EXIT);
+    assert(ce_config_open(&c,m,p)&&ce_config_row_count(&c)==2);
+}
 static void mode(CE_VideoMode m,unsigned w,unsigned h,int wide,float aspect){
     CE_Profile p; CE_Config c; CE_Geometry original;
     Lines l={0,0,0,(float)w,(float)h,(float)w,0,(float)h,0};
@@ -105,6 +131,7 @@ static void mode(CE_VideoMode m,unsigned w,unsigned h,int wide,float aspect){
     assert(ce_geometry(&p,&original));
     overlay_test(m,&p);
     root_test(m,&p);
+    radar_test(m,&p);
     assert(ce_config_open(&c,m,&p));
     assert(!strcmp(ce_config_title(&c),"Crystal Config"));
     assert(!strcmp(ce_config_label(&c,0),"Screen Calibration"));

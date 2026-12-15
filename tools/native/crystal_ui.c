@@ -102,8 +102,11 @@ int ce_ui_draw(const CE_Config *c,const CE_UI *ui)
             unsigned row=first+i;
             top=y+(CE_OVERLAY_HEADER+i*CE_OVERLAY_ROW_HEIGHT)*v;
             if(row==c->row)rect(ui,x+4*u,top+v,w-(count>n?13:8)*u,(CE_OVERLAY_ROW_HEIGHT-2)*v,0xe0733d61u);
+            const char *vtext=ce_config_root_value(c,row);
             label(ui,o,x+8*u,top+13*v,11,row==c->row?0xffffffffu:0xffdbe4edu,0,ce_config_label(c,row));
+            if(vtext)label(ui,o,x+w-(count>n?14:9)*u,top+13*v,10,0xffffffffu,1,vtext);
         }
+        if(c->radar_failed)label(ui,o,x+8*u,y+(CE_OVERLAY_HEADER+n*CE_OVERLAY_ROW_HEIGHT+CE_OVERLAY_FOOTER-5)*v,9,0xffdbe4edu,0,"Radar change failed");
     }
     if(count>n){
         track=n*CE_OVERLAY_ROW_HEIGHT*v;

@@ -28,6 +28,14 @@ static int commit(void *ctx,const CE_NeoSessionProof *proof,const CE_Profile *ol
 static const CE_ImOps im={get,set,prim,line};
 static const CE_NeoBackend backend={&im,0,text,0};
 static const CE_NeoSessionOps ops={&backend,0,commit};
+static unsigned preference=CE_RADAR_BLIPS_ONLY,radar_writes,master_hud;
+static int radar_read_result=CE_NEO_OK,radar_save_result=CE_NEO_OK;
+static int read_radar(void *ctx,const CE_NeoSessionProof *proof,unsigned *out)
+{(void)ctx;assert(s.busy&&proof->layout==1);*out=preference;return radar_read_result;}
+static int commit_radar(void *ctx,const CE_NeoSessionProof *proof,unsigned old,unsigned next)
+{(void)ctx;assert(s.busy&&proof->layout==1&&old==preference&&ce_radar_valid(next)&&!master_hud);
+ radar_writes++;if(radar_save_result==CE_NEO_OK)preference=next;return radar_save_result;}
+static const CE_NeoRadarOps radar_ops={0,read_radar,commit_radar};
 static void render(void){assert(ce_neo_session_draw(&s,&p,&cam)==CE_SESSION_OWNED);}
 static int poll(unsigned captured,unsigned held)
 {return ce_neo_session_poll(&s,&p,++epoch,captured,held,1);}
@@ -40,6 +48,17 @@ int main(void)
 {
     unsigned i;
     assert(ce_factory_profile(p.mode,p.width,p.height,0,0,&applied));
+    /* Optional row reads the existing preference and commits independently
+     * of the master HUD flag. Neither rejection nor cancel resets it. */
+    assert(ce_neo_session_open_radar(&s,&p,&applied,&ops,&radar_ops));
+    render();assert(poll(0,0)==CE_SESSION_OWNED);
+    key(2);assert(ce_config_root_action(&s.config,s.config.row)==CE_ROOT_RADAR);
+    radar_save_result=CE_NEO_FAILED;key(8);assert(radar_writes==1&&preference==CE_RADAR_BLIPS_ONLY&&s.config.radar_failed);
+    radar_save_result=CE_NEO_OK;key(8);assert(radar_writes==2&&preference==CE_RADAR_OFF&&!s.config.radar_failed);
+    key(32);assert(poll(0,0)==CE_SESSION_RELEASED);
+    radar_read_result=CE_NEO_FAILED;
+    assert(ce_neo_session_open_radar(&s,&p,&applied,&ops,&radar_ops)&&ce_config_row_count(&s.config)==2);
+    ce_neo_session_abort(&s);radar_read_result=CE_NEO_OK;
     enter();
     key(8);assert(s.config.preview.scale_x>1&&applied.scale_x==1);
     /* Same epoch and actions before another render cannot repeat. */
