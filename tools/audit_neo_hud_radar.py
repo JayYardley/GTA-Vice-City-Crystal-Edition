@@ -24,12 +24,44 @@ REGIONS = (
     (0x11959F, 48, 0xE2D182AA),
     (0x119A5E, 48, 0x84A471D1),
     (0x11A803, 48, 0xE54216CA),
+    # Preferences.cfg path, default/apply, record I/O, radar gates.
+    (0x2B2F30, 19, 0x9DA6BC69),
+    (0x2C7BF0, 4, 0x940EDB09),
+    (0x183796, 83, 0xE6357C93),
+    (0x1837E9, 92, 0xE9BDC0C3),
+    (0x183851, 168, 0x0FB1C431),
+    (0x1838F9, 276, 0xD15F561D),
+    (0x183A0D, 223, 0xBDF12FAA),
+    (0x29ADD8, 4, 0xAB21A845),
+    (0x2ABC60, 4, 0x9CFF5877),
+    (0x02E5AC, 48, 0x059D3854),
+    (0x11B23B, 13, 0x143C152B),
+    (0x11B27B, 13, 0xBC8177F7),
+    (0x11B526, 32, 0xBA2B825B),
+    (0x09ED74, 40, 0x22E06DD0),
 )
 CALLS = (
     (0x184AA5, 0x183702), (0x184AAC, 0x18557D),
     (0x184ABE, 0x183702), (0x184AC5, 0x1855A1),
     (0x185583, 0x1B04C0),
     (0x18559B, 0x2E5AC), (0x1855D1, 0x2E5AC),
+    # Preference-file callers and record I/O.
+    (0x18369A, 0x1838F9),
+    (0x1836DF, 0x183851),
+    (0x1837E2, 0x1837E9),
+    (0x1839FB, 0x1837E9),
+    (0x1853E7, 0x183851),
+    (0x185B73, 0x183851),
+    (0x1838C2, 0x17D108),
+    (0x1838D8, 0x17D544),
+    (0x1838E5, 0x17D544),
+    (0x183937, 0x17D108),
+    (0x183972, 0x17D321),
+    (0x18398F, 0x17D321),
+)
+JE_TARGETS = (
+    (0x11B242, 0x11B52B),
+    (0x11B282, 0x11B526),
 )
 
 def audit(data):
@@ -53,6 +85,12 @@ def audit(data):
         op = read(va, 5)
         if op[0] != 0xE8 or va+5+struct.unpack_from("<i", op, 1)[0] != target:
             raise ValueError(f"HUD/radar call mismatch at {va:08X}")
+    for va, target in JE_TARGETS:
+        op = read(va, 6)
+        if op[:2] != b"\x0f\x84" or va+6+struct.unpack_from("<i", op, 2)[0] != target:
+            raise ValueError(f"HUD/radar branch mismatch at {va:08X}")
+    if read(0x9ED94, 2) != b"\x74\x05" or read(0x9ED96, 1) != b"\xe9" or read(0x9ED9B, 1) != b"\xc3":
+        raise ValueError("Radar-related coordinate-update tail mismatch")
     return len(REGIONS), len(CALLS)
 
 if __name__ == "__main__":
@@ -60,5 +98,5 @@ if __name__ == "__main__":
     parser.add_argument("xbe", type=Path)
     args = parser.parse_args()
     regions, calls = audit(args.xbe.read_bytes())
-    print(f"PASS: {regions} HUD/radar regions, {calls} calls; no writes.")
+    print(f"PASS: {regions} HUD/radar regions, {calls} calls, {len(JE_TARGETS)} draw branches; no writes.")
     print("No persistence, live focus, or gameplay-hook qualification is implied.")
