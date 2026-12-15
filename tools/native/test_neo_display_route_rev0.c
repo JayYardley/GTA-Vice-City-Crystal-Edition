@@ -10,7 +10,7 @@ static CE_NeoDisplayRouteProof p;
 static CE_Profile profile;
 static CE_NeoSessionOps ops;
 static CE_NeoRadarOps radar;
-static volatile unsigned owner,actions;
+static volatile unsigned owner,actions,policy;
 static unsigned opens,polls,native,draws,fail_open;
 unsigned ce_neo_session_owner(const CE_NeoSession *x)
 {return x->router.phase==CE_NEO_FREE?0:MAIN;}
@@ -38,9 +38,15 @@ static void reset(void)
 {
     d=(CE_NeoDisplayRoute){0};s=(CE_NeoSession){0};
     p=(CE_NeoDisplayRouteProof){{MAIN,MAIN,1,2,3,640,480,CE_VIDEO_480P_60,6},4,44};
-    owner=actions=opens=polls=native=draws=fail_open=0;
-    assert(ce_neo_display_route_bind(&d,&s,&owner,&actions));
-    assert(!ce_neo_display_route_bind(&d,&s,&owner,&actions));
+    owner=actions=policy=opens=polls=native=draws=fail_open=0;
+    assert(!ce_neo_display_route_bind(&d,&s,&owner,&actions,&owner));
+    assert(ce_neo_display_route_bind(&d,&s,&owner,&actions,&policy));
+    assert(!ce_neo_display_route_bind(&d,&s,&owner,&actions,&policy));
+    assert(!ce_neo_display_route_commit(&d,&p));
+    assert(ce_neo_display_route_prepare(&d)&&policy==2);
+    assert(!ce_neo_display_route_restore_finish(&d));
+    assert(ce_neo_display_route_commit(&d,&p)&&policy==2);
+    assert(!ce_neo_display_route_prepare(&d));
 }
 static void begin(unsigned e,int fresh,unsigned h)
 {assert(ce_neo_display_route_begin(&d,&p,e,fresh,h));}
@@ -58,10 +64,16 @@ static void open(unsigned e)
 int main(void)
 {
     reset();
-    p.remap=0;begin(1,1,16);event(&p,MAIN,4,0x80);end();assert(native==1&&!opens);
-    p.remap=4;p.frame=43;begin(2,1,8);event(&p,MAIN,3,0x80);end();assert(native==2&&!opens);
+    assert(ce_neo_display_route_restore_begin(&d)&&policy==2);
+    ce_neo_display_route_sync(&d,0);assert(policy==2);
+    assert(ce_neo_display_route_restore_finish(&d)&&!policy);
+    p.remap=0;begin(1,1,16);event(&p,MAIN,4,0x80);end();assert(native==1&&!opens&&!policy);
+    p.remap=4;p.frame=43;
+    assert(ce_neo_display_route_prepare(&d)&&policy==2);
+    assert(ce_neo_display_route_commit(&d,&p)&&policy==1);
+    begin(2,1,8);event(&p,MAIN,3,0x80);end();assert(native==2&&!opens&&policy==1);
     p.frame=44;begin(3,1,8);event(&p,MAIN,3,0x80);event(&p,MAIN,2,0x80);end();
-    assert(native==2&&!owner);
+    assert(native==2&&!owner&&policy==2);
     begin(4,0,16);event(&p,MAIN,4,0x80);end();assert(native==2&&!opens);
     begin(5,1,18);event(&p,MAIN,4,0x80);event(&p,MAIN,1,0x80);end();assert(native==3&&!opens);
     begin(6,1,16);event(&p,MAIN,0,0x80);event(&p,MAIN,4,0x80);end();assert(native==4&&!opens);
@@ -82,6 +94,23 @@ int main(void)
     reset();open(1);p.display.generation++;ce_neo_display_route_sync(&d,&p);
     assert(!owner&&!ce_neo_session_owner(&s));
     reset();s.quarantined=1;begin(1,1,16);event(&p,MAIN,4,0x80);end();assert(!opens&&!native&&!owner);
-    puts("PASS: five-slot Select route, no old HUD toggle, release barriers, proof loss");
+    reset();p.frame=43;ce_neo_display_route_sync(&d,&p);assert(policy==1);
+    ce_neo_display_route_sync(&d,0);assert(policy==2);
+    p.remap++;ce_neo_display_route_sync(&d,&p);assert(policy==2);
+    begin(1,1,8);event(&p,MAIN,3,0x80);end();assert(!native);
+    assert(ce_neo_display_route_restore_begin(&d)&&policy==2);
+    assert(ce_neo_display_route_restore_finish(&d)&&policy==0);
+    reset();open(1);p.display.generation++;p.frame=43;
+    begin(2,1,16);assert(d.blocked&&policy==2&&!owner);
+    event(&p,MAIN,4,0x80);event(&p,MAIN,1,0x80);end();assert(!native&&!polls);
+    reset();open(1);assert(ce_neo_display_route_restore_begin(&d)&&policy==2&&!owner);
+    assert(ce_neo_display_route_restore_finish(&d)&&!policy);
+    reset();assert(ce_neo_display_route_restore_begin(&d));
+    assert(ce_neo_display_route_restore_finish(&d));
+    assert(ce_neo_display_route_prepare(&d));p.remap=0;
+    assert(!ce_neo_display_route_commit(&d,&p)&&policy==2);
+    assert(ce_neo_display_route_restore_begin(&d)&&policy==2);
+    assert(ce_neo_display_route_restore_finish(&d)&&!policy);
+    puts("PASS: five-slot route, native event policy lifecycle and proof-loss barriers");
     return 0;
 }

@@ -65,3 +65,30 @@ then establish a safe Radar Mode persistence backend. Retain the
 right-aligned radar value and all future root categories. Do not invent
 INI keys before the user supplies the template. No original game files,
 saves, EEPROM or title preferences were changed.
+
+## Connected route policy lifecycle
+
+The five-slot route now owns publication of the independent assembly
+policy word. Bind the actual three gate words (physical owner/actions and
+native Display event policy) once. The native visual adapter must call
+prepare before mutation, commit only after the complete live remap is
+proved, restore_begin before undoing any binding, and restore_finish only
+after all original labels, value objects and dispatch are restored.
+No frontend callback may be pumped during either transaction.
+
+The route retains the committed remap lifetime, resource, generation,
+layout and output identity. A mismatched or absent proof blocks the
+legacy handlers; only the same qualified live frame 43 can authorize
+policy 1. Frame 44, transitions, Crystal ownership and incomplete
+restoration use policy 2. Stock events are enabled only by explicit
+restoration completion. Proof loss at the beginning of a physical poll
+now suppresses the remaining main-object events in that poll too.
+No new XBE addresses, full retail re-audit, heap allocation or framebuffer
+are needed. Keep the clean Rev0 reference immutable; reuse recorded
+verification and retain expected-byte/identity guards when building.
+
+The extended host fixture exercises the actual route with synthetic
+session and gate words. It is not evidence that the native label/value
+adapter exists or that the patched XBE runs. Native visual binding,
+hook installation, radar persistence and hardware qualification remain
+outstanding. This change has not modified the retail XBE or saves.
