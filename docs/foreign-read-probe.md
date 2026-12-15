@@ -81,3 +81,14 @@ Count-only payload still 680 bytes / C0CA107F. The exact new builder
 and full output XBE still require execution against clean input binaries;
 xemu and console tests remain outstanding. No source file is modified
 by the builder. This diagnostic is intentionally not a playable release.
+
+### Independent full-image reconstruction
+
+A second byte-level implementation reconstructed the diagnostic XBE from
+both repository binaries and the linked 1512-byte payload. It verified
+both clean source CRCs (83A9CDC8 and 72FFA66D), all nine read-probe
+dependency fingerprints, the original hook bytes, zero-filled header
+allocation, all 31 original section digests and all 32 output section
+digests. Reference output: 3,072,000 bytes, CRC32 **4D51141E**.
+The reference reconstruction is not a run of the Python builder or a
+runtime test. Neither retail source was modified.
