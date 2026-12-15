@@ -61,7 +61,6 @@ ViceCity/
     handling.cfg
   models/
   mods/
-    mods.ini
     SuperAwesomeMod/
       data/
         handling.cfg
@@ -84,9 +83,12 @@ retail installation; illustrative HUD paths are not a retail file audit.
 Existing packages that mirror the game root should need no reorganization
 other than extracting into a named mod folder.
 
-Use explicit order and enable state. Proposed configuration: [Mods]
-Enabled=1; [Order] entries assigned increasing priority, with higher
-priority winning a conflict. Exact syntax and UI remain to be finalized.
+Use explicit order and enable state. The user will supply the clean INI
+schema, defaults and filename. Store the template inside the XBE and
+extract it to the native UDATA title root when absent; the previous
+mods.ini-in-D: sketch is superseded. Never replace a user's existing INI
+or assume its grammar until the template is provided. See
+title-storage-and-config-plan.md for extraction, parsing and boot order.
 Empty/missing mods folder must retain original behavior. A missing override
 falls back to the original file; an existing override that cannot be
 opened/validated is an error, not silent fallback. Changes apply on restart,
@@ -254,6 +256,21 @@ If the SDK APIs cannot operate on nested directories, investigate
 qualified title-relative I/O while retaining the requested physical
 layout and native authentication; do not silently change layout or
 fall back to vanilla. Do not write to the foreign title.
+
+Mirror the same bank under E:\TDATA\5454000f\<ModFolderName>\ (or
+the same multi-mod combination namespace) wherever qualified title-private
+state requires isolation. Both original XBEs explicitly reference
+T:\Preferences.cfg, including matched binary reader/writer paths; control
+mapping paths require further tracing. Keep the vanilla TDATA root intact.
+Do not globally redirect T:, system soundtrack paths, content/update APIs,
+or cache paths. See title-storage-and-config-plan.md for verified static
+addresses and the full storage qualification plan.
+
+Mod packages may also require content-specific adaptation. Perform only
+verified format/ID/script transformations, without rewriting source assets.
+Stage derived outputs in a bank-specific writable directory if necessary;
+bind save compatibility metadata to the actual transformed resource
+catalog. Arbitrary SCM/IDE/IPL compatibility remains unproven.
 
 All slot operations must bind to the same pinned bank and trusted
 physical slot identity: enumerate/filter before the eight-slot limit,
