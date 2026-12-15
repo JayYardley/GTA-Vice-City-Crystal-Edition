@@ -17,3 +17,8 @@ Crystal Edition aims to preserve the vanilla experience while improving on its p
 **Original hardware. Original experience. Crystal clear.**
 
 *Currently in development.*
+
+**Stock 480p performance measurements:**
+<img width="778" height="148" alt="image" src="https://github.com/user-attachments/assets/05d5ad9a-ff44-4767-b890-e6ae27fa3cf6" />
+
+**Patched 480p performance measurements:**
