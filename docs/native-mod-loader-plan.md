@@ -40,6 +40,13 @@ User describes it as a genuine Rev0 save. The ZIP central directory lists
 only SaveImage.xbx (4096 bytes), TitleMeta.xbx (90 bytes), TitleImage.xbx
 (10240 bytes). No Data.b or gameplay slot is present. This is title metadata
 evidence only; obtain the actual 12-hex-character slot folder and Data.b.
+User follow-up: Soljah confirms there is no Data.b directly in
+E:\\UDATA\\5454000f\\. This is consistent with the known slot layout:
+Data.b is expected beneath an individual 12-character save directory,
+not at the title root. The root's missing Data.b is not itself evidence
+of corruption. The supplied ZIP still has no nested gameplay payload;
+ask for the full recursive title directory including slot folders (if
+present), and retain the fixture as metadata-only until verified.
 Do not claim native signature, checksum, mission or migration validation
 from these metadata files. Keep the original save untouched. The existing
 audit hardcodes the older archives; its new-fixture discovery must report
@@ -188,18 +195,65 @@ require qualified migration or a separate revision bank for incompatible
 or unknown state. Ordinary compatible updates should not force users
 to start over. No mod names alone establish compatibility.
 
-Keep the Rev0 title ID and primary save authentication. Do not allocate
-alternate title IDs per mod, spoof U: globally, or store saves alongside
-read-only mod resources in D:. Prefer a private subtree beneath the native
-title's writable storage (candidate U:\\CrystalProfiles\\<bank-id>\\),
-with a native slot-name-to-physical-path mapping inside each bank.
-This physical layout is provisional: verify FATX component limits, SDK
-save API root handling, dashboard visibility/backup behavior and whether
-unpatched Rev0/Rev1 enumerate only ordinary root-level save directories.
-If the nested UDATA design cannot safely support those operations, evaluate
-a dedicated title-private TDATA subtree and explicit backup/export
-instead. Do not ship a layout until legacy XBEs cannot inadvertently
-enumerate its modded saves as vanilla. Do not write to the foreign title.
+Keep the Rev0 title ID and primary save authentication. The required
+preferred physical layout for one enabled mod is the direct child
+`E:\\UDATA\\5454000f\\<ModFolderName>\\` (native title-relative
+`U:\\<ModFolderName>\\`), using the installed mod's folder name. Example:
+
+```text
+E:\UDATA\5454000f\
+  TitleMeta.xbx
+  TitleImage.xbx
+  A06B59BD8914\            # illustrative existing vanilla slot
+    SaveMeta.xbx
+    Data.b
+  SuperAwesomeMod\         # created on first enabled launch
+    crystal-bank.ini       # proposed private identity manifest
+    <native-slot-id>\
+      SaveMeta.xbx
+      Data.b
+  Mod2\
+    <native-slot-id>\
+      SaveMeta.xbx
+      Data.b
+  CrystalProfiles\         # proposed reserved multi-mod namespace
+    <bank-key>\
+      <native-slot-id>\
+        SaveMeta.xbx
+        Data.b
+```
+
+Preserve any existing native root files and slots exactly. Do not move
+vanilla saves or change their format merely to introduce mod support.
+Create a bank only for a successfully resolved enabled configuration,
+not on mod installation; no writes to vanilla slots during bank creation.
+For multiple enabled mods use a separate deterministic combination bank
+under the proposed reserved CrystalProfiles directory, never reuse any
+single-mod bank. Keep the complete ordered configuration identity in
+the manifest. The combination naming and manifest format are provisional.
+
+Prevent FATX case-insensitive collisions: reserve title-level filenames,
+the private multi-mod namespace, native slot-shaped names (including
+12-hex-character names), device-like names, and any existing unowned
+entry. Reject unsafe names or use a separately qualified private alias
+with its own validated identity; never adopt, rename, or overwrite an
+existing vanilla or unknown directory. A missing/corrupt manifest in an
+existing bank is not permission to initialize it destructively. Keep
+SaveMeta.xbx and Data.b inside nested slot directories, not in the
+mod-bank root. The observed native save enumeration filter at 0x1930EE
+opens SaveMeta.xbx; absence at the bank root is a candidate mechanism to
+keep private banks invisible to unpatched games, not yet a dashboard
+or native SDK qualification result.
+
+Do not allocate alternate title IDs per mod, globally spoof U:, or
+store progress alongside D: mod assets. Verify FATX path constraints,
+SDK save API root handling, root-level enumeration behavior, dashboard
+visibility/backup behavior and recursive title deletion risks. Use
+explicit per-operation paths and a native slot-to-physical-path mapping.
+If the SDK APIs cannot operate on nested directories, investigate
+qualified title-relative I/O while retaining the requested physical
+layout and native authentication; do not silently change layout or
+fall back to vanilla. Do not write to the foreign title.
 
 All slot operations must bind to the same pinned bank and trusted
 physical slot identity: enumerate/filter before the eight-slot limit,
