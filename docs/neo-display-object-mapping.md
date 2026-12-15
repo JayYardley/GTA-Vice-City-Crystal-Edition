@@ -82,3 +82,50 @@ highlight suppression. Then bind the entry to the actual render/input
 boundaries. Do not use this diagnostic as a focus token. Real font/HUD
 backend and transactional persistence remain required. No retail XBE,
 assets, saves, INI or EEPROM changed.
+
+## Follow-up: early retail draw gates and parent transform
+
+Re-read the complete original XBE (3067904 bytes, CRC32 83A9CDC8).
+The draw dispatcher at 0x1A97A0 uses the exact DWORD object type and
+dispatches types 1, 2, 3 and 4 respectively to 0x1A9EE0, 0x1AD930,
+0x1AD170 and 0x1A8CE0. The parent scene at 0x1A9EE0 skips its draw
+traversal when object+8 bit 2 (mask 4) is clear; it dispatches children
+at 0x1AA057. The type-2 shape and type-3 branches also test mask 4.
+Type 4 requires (flags & 0x01000004) == 4. The setter at 0x1A9820
+sets mask 4 only when its second argument equals 1; otherwise clears
+it. The getter at 0x1A9840 masks the same bit. Animation publication
+calls the setter at 0x1B347F. This establishes an early draw gate,
+not a complete pixel-visibility predicate. Mask 2 instead concerns
+matrix invalidation. Unknown object types remain unknown.
+
+The existing resolver now requires root type 1, captures the root
+flags and all 16 local matrix words, checks their stability alongside
+the pair, and reports per-object UNKNOWN, BLOCKED or OPEN gate
+eligibility. OPEN means only that these specific early gates pass;
+it does not prove settled focus, nonzero alpha, geometry submission,
+clipping, screen coordinates, or visibility through an outer scene.
+The diagnostic stays read-only and is not wired into input or rendering.
+
+The type-2 draw path also distinguishes a non-null shape+0xB8 cached
+render object. At 0x1ADD41/0x1ADD49 it applies the local matrix
+(shape+0x10) and retrieves a composed matrix, copying 16 words to
+shape+0x50 before clearing mask 2. The alternate path at 0x1ADD69
+uses that cached matrix. At 0x1ADD83 it passes the cached object's
++4 member and a transform-related value to 0x1CB7B0, followed by
+the indirect call through cached object+0x48 at 0x1ADD8F. Do not
+invoke that unqualified indirect call. The no-cache path iterates
+shape records and is distinct; cached and uncached paths both need
+bounds qualification. Next: trace that submission and brush/vertex
+geometry, confirm the actual candidate types live, and establish
+projected bounds using the active Neo camera before accepting a row.
+
+Host fixture PASS: 164 individually failed reads; hidden parent,
+hidden child, all four early gates, type-4 extra flag, unknown type,
+wrong root type, and changed parent matrix/flags and child flags,
+plus existing identity and stale cursor tests. Local C source/header
+and fixture byte-for-byte CRC checked against the committed content.
+Freestanding i386 -Os object: 2236 bytes text/rodata, no data/BSS;
+only external reference ce_rev0_display_root_sample. Dependency
+declarations matched the repository, but root sampling was mocked.
+New region CRCs taken from the complete original XBE; no full local
+Python audit run, emulator or Xbox test. No binary or asset changes.
