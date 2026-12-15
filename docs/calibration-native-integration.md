@@ -99,3 +99,45 @@ INI persistence on Apply requires a separately qualified FATX-safe update
 path preserving existing unknown keys, failed-write recovery and per-mode
 profiles. Do not acknowledge Apply until persistence and live acceptance
 are both successful.
+
+
+## Additional verification
+
+Independently inflated all five selected archive entries from the actual
+Rev0 neo.zip, checked output length and CRC32; all matched the central
+directory. Both DDS font atlases have DDS magic, 256x256 dimensions and
+DXT5 FourCC. UserInterface.txd is an RW dictionary (chunk 0x16), ten
+native texture chunks (0x15), native platform 5, containing background,
+mapTop01/02/03, mapMid01/02/03, mapBot01/02/03. It does not contain a
+gameplay radar frame or weapon HUD dictionary. A frontend map tile is
+genuine retail art, but not a verified gameplay radar tile. This does not
+establish native GPU upload or gameplay font metrics.
+
+Local renderer-adapter unit test (controller/draw callbacks mocked):
+    cc -std=c99 -Wall -Wextra -Werror -O2 crystal_ui.c test_crystal_ui.c -o test_crystal_ui
+    ./test_crystal_ui
+Observed PASS for closed/config/calibration/scroll/hidden/missing-art/
+backend failure using local copies of the source and matching declarations.
+The freestanding -m32 compile succeeded; object text/rodata/unwind total
+3523 bytes, zero data/BSS; only unresolved symbols ce_config_guides,
+ce_config_label, ce_config_title. This is not runtime RAM measurement.
+
+INI assembly built and linked as i386, object text+rodata 193 bytes.
+Disassembly of linked image confirmed every CALL targets the intended
+Rev0 address. The mock executable could not run in the host container
+(Exec format error for ELF32); failure-path execution is NOT verified.
+A runnable fixture for a compatible Linux i386-capable host is included:
+    as --32 crystal_ini_rev0.S -o crystal_ini_rev0.o
+    as --32 test_crystal_ini_rev0.S -o test_crystal_ini_rev0.o
+    ld -m elf_i386 -e _start -Ttext 0x200000 \
+      --section-start=.stub_open=0x1911f8 \
+      --section-start=.stub_write=0x191752 \
+      --section-start=.stub_error=0x192102 \
+      --section-start=.stub_close=0x1921d4 \
+      crystal_ini_rev0.o test_crystal_ini_rev0.o -o test_crystal_ini
+    ./test_crystal_ini
+The fixture checks invalid inputs, creation, both existing-file error
+values, other open error, short write, failed write, failed close,
+stdcall arguments and cdecl preserved registers/stack. It is a host-only
+test, never an XBE payload. Stock console TDATA/FATX behavior remains
+unverified.
