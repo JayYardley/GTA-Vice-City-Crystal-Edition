@@ -323,3 +323,24 @@ mocked i386 harness was blocked by the host's ELF32 execution restriction.
 No native search execution, complete scan XBE build, xemu or console test
 is claimed. The builder verifies the exact clean-source CRCs, helper
 fingerprints, hook bytes, section bounds and all output section digests.
+
+
+### Independent static reconstruction
+
+The combined mount shim and scan wrapper have now been linked at
+0x005D4000 using GNU i386 binutils. The payload is 680 bytes
+(CRC32 C0CA107F); the hook remains 0x005D4129, the state starts at
+0x005D4278, and the final jump returns to 0x0013134E. Independently
+reconstructing the patched XBE from both clean repository binaries
+and the linked payload produced these reference values:
+
+- Original CRC32s: Rev0 83A9CDC8, Rev1 72FFA66D.
+- Scan output: 3,072,000 bytes; CRC32 D904BFE0.
+- All 31 original and all 32 reconstructed section digests verified.
+- All five native helper byte fingerprints and four original direct
+  call sites verified.
+
+These are static reference fingerprints, not a claim of successful
+Python CLI execution or Xbox runtime behavior. The scan probe is not
+a release build. Native testing must still establish the metadata
+search and link lifecycle before load-path integration.
