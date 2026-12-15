@@ -2,7 +2,7 @@
 
 *The original Vice City, refined for the original Xbox.*
 
-Crystal Edition aims to preserve the vanilla experience while improving on its presentation, controls and performance, tenfold.
+Grand Theft Auto: Vice City - Crystal Edition aims to preserve the vanilla experience while improving on its presentation, controls and performance, tenfold.
 
 ## The Seven Pillars
 
