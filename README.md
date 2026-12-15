@@ -26,5 +26,5 @@ Crystal Edition aims to preserve the vanilla experience while improving on its p
 <img width="778" height="148" alt="Capture" src="https://github.com/user-attachments/assets/a2e0ae53-b4e6-43c9-a9d6-6adbd339cc72" />
 
 
-**Patched 480p free RAM performance measurements:**
+**Crystal 480p free RAM performance measurements:**
 
