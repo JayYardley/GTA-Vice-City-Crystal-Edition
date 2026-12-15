@@ -92,3 +92,10 @@ session and gate words. It is not evidence that the native label/value
 adapter exists or that the patched XBE runs. Native visual binding,
 hook installation, radar persistence and hardware qualification remain
 outstanding. This change has not modified the retail XBE or saves.
+
+Host qualification: PASS with `cc -std=c99 -O2 -Wall -Wextra -Werror`
+on byte-identical local copies of the committed route C/header and test
+fixture, with a minimal host-only session declaration shim. All fixture
+assertions passed. This was not a full build against retail headers or
+native hardware. The three source blob IDs were matched to the tested
+local copies; the original XBE was not fetched or re-audited.
