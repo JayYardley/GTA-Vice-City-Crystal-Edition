@@ -167,6 +167,11 @@ CALLS = (
     (0x1B26E6, 0x1A9EB0),
 )
 SIGNATURES = (
+    # Scratch vertex-pointer load, distinct from the index-array immediate.
+    (0x1AC6B4, bytes.fromhex('8b0d44aa5a0051')),
+    (0x1ACA3F, bytes.fromhex('8b0d44aa5a0051')),
+    (0x1AC6CC, bytes.fromhex('6840a55a00')),
+    (0x1ACA57, bytes.fromhex('6840a55a00')),
     (0x1ACA90, bytes.fromhex('e98bfaffff')),
     (0x1ADD8F, bytes.fromhex('ff5048')),
     (0x1B2570, bytes.fromhex('8b4c24048b511089542404e900a40200')),

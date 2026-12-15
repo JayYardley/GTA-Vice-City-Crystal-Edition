@@ -3,11 +3,12 @@
 #include <stdio.h>
 #include <string.h>
 static unsigned data[254*9],reads,fail,move;
+static unsigned scratch_addr=0x5aaa44u; /* independently decoded retail operand */
 static int rd(void *ctx,unsigned a,unsigned *v)
 {
     (void)ctx;
     if(++reads==fail)return 0;
-    if(a==0x5aa544u){*v=reads==move?0x2000u:0x1000u;return 1;}
+    if(a==scratch_addr){*v=reads==move?0x2000u:0x1000u;return 1;}
     if(a<0x1000u||(a&3u)||a-0x1000u>=sizeof data)return 0;
     *v=data[(a-0x1000u)/4];return 1;
 }
@@ -31,7 +32,8 @@ int main(void)
     reads=0;assert(ce_rev0_strip_bounds(rd,0,&shape,0x1ac6bb,0x1000,254,&out));
     total=reads;assert(total==764);
     for(i=1;i<=total;i++){reads=0;fail=i;reject(0x1ac6bb,0x1000,254);}
-    fail=0;reads=0;move=total;reject(0x1ac6bb,0x1000,254);move=0;
+    fail=0;scratch_addr=0x5aa544u;reject(0x1aca46,0x1000,2);scratch_addr=0x5aaa44u;
+    reads=0;move=total;reject(0x1ac6bb,0x1000,254);move=0;
     data[2]=0x7f800000;reject(0x1aca46,0x1000,2);
     data[2]=0x7fc00000;reject(0x1aca46,0x1000,2);
     data[2]=0xff800000;reject(0x1aca46,0x1000,2);data[2]=0;

@@ -196,7 +196,7 @@ vertices, first three DWORDs XYZ, packed colour at +0x18 and optional
 UV at +0x1C/+0x20. The loop starts the batch count at zero, increments
 by two, checks against 0xFE at the top and flushes before continuing.
 At 0x1AC6BB (full batch) and 0x1ACA46 (final batch), it passes the
-scratch pointer from [0x5AA544], count and additional arguments to
+scratch pointer from [0x5AAA44], count and additional arguments to
 0x1D4270. On success, the caller invokes 0x1D4340 with primitive
 argument 4, 0x5AA540 and count, then calls 0x1D4310. Do not treat
 0x5AA540 itself as the 36-byte vertex buffer. 0x1D4270 stores stride
@@ -238,3 +238,9 @@ do not sample a full batch every frame. No additional raw shape
 probes are needed unless live evidence identifies an alternate
 backing path. Complete owner-scoped highlight and native menu
 input integration only after screen-space row geometry is verified.
+
+Correction after 4e36fd6: both MOV ECX,[absolute] instructions at
+0x1AC6B4 and 0x1ACA3F encode 8B 0D 44 AA 5A 00, so the scratch pointer
+is 0x5AAA44, NOT 0x5AA544. The earlier source and synthetic fixtures
+shared the transcription error. The index-array immediate 0x5AA540
+is distinct. The native audit now checks both operands explicitly.

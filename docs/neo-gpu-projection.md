@@ -99,3 +99,10 @@ fail closed and identify the actual branch. Only then authorize a
 free rectangle, native highlight/input ownership and Crystal Config
 entry routing. No XBE, saves, assets, INI or EEPROM modified. Genuine
 HUD assets (issue #1) remain outstanding.
+
+Correction after 4e36fd6: the raw/projected packet checks now use the
+retail scratch pointer at 0x5AAA44. Original operands at 0x1AC6B4 and
+0x1ACA3F are 8B 0D 44 AA 5A 00; the separate index-array immediate is
+0x5AA540. The earlier fixture used the incorrect 0x5AA544 too, so its
+passing result did not validate the live address. Regression fixtures
+now reject a reader exposing only the old address. No live capture yet.

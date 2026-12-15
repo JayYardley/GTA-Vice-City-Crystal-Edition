@@ -6,7 +6,7 @@
 #define DESC 0x5ac2f8u
 #define PACK 0x200000u
 #define SITE 0x1e5052u
-typedef struct { unsigned words[54],calls,fail,change,fvf,flags,packet,primitive; } Fixture;
+typedef struct { unsigned words[54],calls,fail,change,fvf,flags,packet,primitive,wrong_scratch; } Fixture;
 static unsigned bits(float f){union {float f;unsigned u;} x;x.f=f;return x.u;}
 static int reader(void *c,unsigned a,unsigned *out)
 {
@@ -16,7 +16,8 @@ static int reader(void *c,unsigned a,unsigned *out)
     case 0x5ab478: v=0;break;
     case 0x2cba2c: v=DESC;break;
     case 0x286be8: v=DEV;break;
-    case 0x5aa544: v=PACK;break;
+    case 0x5aaa44: if(f->wrong_scratch)return 0;v=PACK;break;
+    case 0x5aa544: if(!f->wrong_scratch)return 0;v=PACK;break;
     case 0x2cb500: v=f->fvf;break;
     case DESC: v=4;break;
     case DESC+4: v=f->packet;break;
@@ -69,6 +70,7 @@ int main(void)
     setup(&f,640,480);f.words[51]=481;reject(&f,&r,640,480);
     setup(&f,640,480);f.fvf=0x142;reject(&f,&r,640,480);
     setup(&f,640,480);f.packet+=4;reject(&f,&r,640,480);
+    setup(&f,640,480);f.wrong_scratch=1;reject(&f,&r,640,480);
     setup(&f,640,480);f.primitive=3;reject(&f,&r,640,480);
     setup(&f,640,480);r.max_bits[0]=0x7f800000u;reject(&f,&r,640,480);
     printf("PASS: five raster sizes, WVP and subviewport, %u failed reads, stale state and clipping.\n",n);

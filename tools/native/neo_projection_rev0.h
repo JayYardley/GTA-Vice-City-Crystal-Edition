@@ -33,7 +33,7 @@ static inline int ce_proj_packet(CE_NeoRead32 r,void *c,const CE_NeoStripBounds 
         ce_proj_read_eq(r,c,s->descriptor+12,s->flags)&&
         ce_proj_read_eq(r,c,s->descriptor+0x30,4)&&
         ce_proj_read_eq(r,c,s->descriptor+0x38,raw->count)&&
-        ce_proj_read_eq(r,c,0x5aa544u,raw->packet)&&
+        ce_proj_read_eq(r,c,CE_NEO_STRIP_SCRATCH_PTR_VA,raw->packet)&&
         ce_proj_read_eq(r,c,0x2cb500u,s->fvf)&&
         ce_proj_read_eq(r,c,0x286be8u,s->device);
 }
