@@ -129,3 +129,60 @@ only external reference ce_rev0_display_root_sample. Dependency
 declarations matched the repository, but root sampling was mocked.
 New region CRCs taken from the complete original XBE; no full local
 Python audit run, emulator or Xbox test. No binary or asset changes.
+
+## Follow-up: cached and record shape paths
+
+Original XBE read in full again: 3,067,904 bytes, CRC32 83A9CDC8.
+For type 2 only, shape+0xB8 selects the cached submission branch.
+The uncached path at 0x1ADA67 loads shape+0xB0, then the DWORD at
+that address, and calls 0x1DC8C0 and 0x1DC920 for the list base and
+count. The former returns null for an empty list; the latter reads
+list+4. At 0x1ADA8A and 0x1ADBE0, the renderer walks 12-byte records.
+Record+8 is the object whose four 16-byte fields at +0, +0x18,
++0x30 and +0x48 are preserved/restored around the draw. 0x1A81D0
+combines and clamps colour terms; it does not project geometry.
+At 0x1ADB53, record bit 0 chooses 0x1AEB00 or 0x1ACA90 (a tail jump
+to 0x1AC520), passing record+4 and record+8. Do not treat these
+records or the four colour fields as vertex arrays.
+
+0x1AC520 calls 0x1A57B0, uses the first argument's +0xC to select
+existing versus generated geometry, and obtains a point storage
+pointer and count through the selected object's +0/+4. The sentinel
+count -1 selects the list helpers. The loop references adjacent
+point data at 0x1AC651..0x1AC684; its width/offset arithmetic and
+batch submission at 0x1AC6BB show that raw point extents alone are
+not final pixel bounds. The second path at 0x1AEB00 has separate
+conditional rendering calls. Neither path's generated geometry,
+texture/alpha, clipping or full projection has yet been qualified.
+
+For cached shapes, 0x1ADD73 calls 0x1A57B0, which reads the active
+camera pointer at 0x5AACD4, camera fields and the transform-stack
+entry; it computes/caches matrix data at 0x5AABE0/0x5AAC60.
+0x1ADD83 calls 0x1CB7B0 with the cached object's +4 member and
+the returned matrix. The latter writes/composes via 0x1CD0C0 and
+calls 0x1CB620. The indirect draw at 0x1ADD8F is still unqualified.
+The raw shape+0x50 matrix is a composed-cache sample, not that
+camera-adjusted matrix, and can be stale (mask 2). Do not call these
+native helpers or indirect callbacks from diagnostics.
+
+Added ce_rev0_shape_backing, an optional bounded probe of a previously
+qualified OPEN type-2 candidate, with duplicate reads of identity,
+local/composed matrices and selected backing record or cached
+frame/callback. It accepts only a valid record index, or index zero
+for a cached shape. Count cap 4096, alignment and stride checks are
+defensive, not claims of authored sizes. Captured pointers are not
+dereferenced by the probe except for known header fields. Caller
+must own the live resource, requalify root/pair around the probe on
+the frontend thread and provide a safe reader. Not hooked, not an
+always-on frame cost, not a focus token or a screen-space bounds proof.
+
+Host fixture (local copies with matching repository reader/object
+declarations): PASS, 162 individually failed reads, both backing
+paths, selected record index, changed snapshots and malformed
+headers; unchanged output on failure. Freestanding i386 -Os object:
+1500 bytes text/rodata, zero data/BSS, no undefined symbols.
+The audit region CRCs and call targets were read from the retail
+binary; full Python wrapper not run on a mounted retail copy.
+Next: capture real pair types/backing, qualify emitted geometry
+and camera-adjusted projection, then owner-scoped highlight and
+input integration. No XBE, saves, assets, INI or EEPROM changed.
