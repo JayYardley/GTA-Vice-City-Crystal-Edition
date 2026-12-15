@@ -138,3 +138,45 @@ No xemu/GDB installation was available in this container. The
 single-draw path has not run against a live guest. No XBE, INI,
 assets, EEPROM or saves changed. Before installing an entry,
 obtain the live captures and matching screenshots.
+
+## Physical navigation correlation
+
+The same script now supports:
+
+    ce-neo-capture-navigation 44 down 640 480 source/Rev0/34903733.xbe hud-down.json
+    ce-neo-capture-navigation 40 up 640 480 source/Rev0/34903733.xbe brightness-up.json
+
+Begin on the requested settled stock row, with no other enabled
+breakpoints. While the command runs, press the specified direction
+once. The command stops at the next main resource draw, or rejects
+unexpected input/state; Ctrl-C interrupts an outstanding continue.
+Collect a native-resolution screenshot of the resulting row after
+resuming appropriately. No automated input or guest writes.
+
+The original authored command table establishes five rows and both
+wraparound transitions (44 Down -> 40, 40 Up -> 44). The new trace
+checks the physical return address against all fourteen original
+call sites, button argument, EAX/EBX owner, stack argument 0x80 and
+normal poll return 0x182E67. The latter derives from the guarded
+0x182E62 call, two saved poll registers and dispatcher argument/return
+layout. It deliberately rejects the separate late poll. It validates
+the existing settled-root and label identities before input and at
+the next main draw, requiring unchanged resource, root, key table,
+scene, child mapping and dimensions. Additional dispatches for the
+main object before that draw invalidate the sample. The first draw
+might legitimately not be settled; this is a fail-closed diagnostic,
+not a claim that every transition completes within one draw.
+
+The complete original XBE was independently decoded again
+(3,067,904 bytes, CRC32 83A9CDC8). All fourteen CALL encodings,
+the dispatcher body, normal poll caller and poll prologue were
+checked directly. Local tests of the new helper with a mock debugger
+passed all ten directional transitions, ten failure mutations and
+three invalid argument cases. The repository fixture
+tools/test_neo_capture_navigation.py imports the full capture script;
+that exact full-script fixture has not been run in this environment.
+No live GDB/xemu execution, proof of native highlight visibility,
+runtime input hook, or patched XBE. These records are candidate-only.
+The actual screenshots and navigation/geometry captures remain needed
+before binding the entry controller. No retail XBE, INI, saves,
+EEPROM or game assets changed.
