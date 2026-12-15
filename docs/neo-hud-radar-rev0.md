@@ -31,8 +31,9 @@ three-state controls and possibly corrupt other uses.
 
 The path at 0x11B23B branches away when the radar DWORD equals 2;
 the later compare at 0x11B27B branches away when it equals 1 after
-an earlier draw call. The 0x09ED74 compare also suppresses a drawing
-path for value 1. These support logical values 0 (map and blips),
+an earlier draw call. The 0x09ED74 compare selects whether a subsequent coordinate-related
+routine is tail-called; see the refined evidence below. It does not by
+itself establish suppression of a specific drawing path. These support logical values 0 (map and blips),
 1 (blips-only), 2 (off); confirm exact native wording and each
 element visually. Eight exact operand references to the HUD byte
 were found in rendering code around 0x118BAC, 0x118D5B, 0x118EB7,
@@ -40,6 +41,72 @@ were found in rendering code around 0x118BAC, 0x118D5B, 0x118EB7,
 proof of which exact HUD elements are gated, or that radar already
 honours the master flag. The full call graph and settings load/save
 path remain to be qualified. No direct native writes were attempted.
+
+## Preferences.cfg and refined radar gates (2026-12-16)
+
+Original file name at 0x2B2F30 is T:\Preferences.cfg; its stored
+pointer is at 0x2C7BF0. The following conclusions are from the full
+Rev0 binary (3,067,904 bytes; CRC32 83A9CDC8), not reVC:
+
+- Reader 0x1838F9 opens the path in "rb" mode at 0x183937, checks
+  file length 0x34 (52) at 0x18395E, then reads a 0x14-byte header
+  and 0x20-byte payload. It generates a second 20-byte value from
+  the payload and compares five DWORDs at 0x1839E1 onward before
+  copying eight DWORDs to the destination and calling 0x1837E9.
+  The integrity/signature mechanism must remain intact.
+- Writer 0x183851 checks the record's byte +0x1F, generates a 20-byte
+  value for the 32-byte record, opens "wb" at 0x1838C2, writes the
+  20-byte value and 32-byte record, then closes the file. It does
+  not return a qualified transaction-success status: a direct call
+  cannot yet satisfy the Crystal radar commit contract.
+- Direct read caller: 0x18369A. Direct write callers: 0x1836DF,
+  0x1853E7, 0x185B73. Default construction near 0x183796 and
+  successful loading both reach 0x1837E9. The latter directly
+  publishes bytes +0x16 and +0x15 to 0x440E91 and 0x2C5258,
+  processes bytes +0x0C and +0x10, checks +0x08, and tail-calls
+  0x183A0D using DWORD +0x04. The visible apply routine has no
+  direct HUD/radar global operands. Its callees and other
+  initialization paths are not yet fully traced.
+- Neither original HUD nor radar event handler calls 0x183851
+  directly. 0x2E5AC dispatches via another subsystem (including
+  global 0x3D5DA8 and call arguments); scanning for matching E8
+  displacements found 58 candidates across executable sections.
+  This is not a proved settings-write entry or a complete decoded
+  call graph.
+- Exhaustive raw operand scan across executable sections found
+  five 0x440E7C references (0x09ED76, 0x11B23D, 0x11B27D,
+  0x1843EE, 0x185590) and ten 0x440E7A references (the eight
+  render references above plus 0x184401 and 0x1855B2). This does
+  not exclude indirect, indexed or whole-record copies.
+- For radar mode 2, JE at 0x11B242 lands at 0x11B52B. Mode 1
+  JE at 0x11B282 lands at 0x11B526, executing the five-byte
+  call that mode 2 skips. Both comparisons follow an earlier
+  drawing loop, and other original context checks are present.
+  A master-HUD guard at only the second comparison would not
+  suppress the whole radar branch.
+- At 0x09ED74, CMP mode 1 sets flags, followed by four MOVSS
+  instructions (which preserve flags). JE 0x09ED94 skips a
+  tail JMP at 0x09ED96 and reaches RET 0x09ED9B. Do not patch
+  the coordinate-update path blindly or equate it with the
+  primary radar draw entry.
+
+Persistence decision: no native radar preference field has yet been
+proved. Do not repurpose any byte in Preferences.cfg, change its
+length, bypass validation, or claim the original handler persists
+radar settings. If further tracing establishes no native field,
+an explicitly migrated CrystalHD.ini preference in TDATA is the
+safer alternative. Keep the radar row unavailable until the
+transaction backend is qualified, and retain independent HUD/radar
+state. A live settings-file comparison on stock hardware or xemu
+will be useful to establish original persistence behaviour.
+
+The audit now contains 30 region checks, 19 direct-call checks,
+two near-JE target checks and the short-JE/tail-JMP/RET checks.
+The 14 new region CRCs, 12 added call targets, two near-JE targets
+and short-tail bytes were independently verified against the full
+retail XBE in this turn; the Python wrapper and its prerequisite
+audits were not run on a local full XBE. No file was written on
+an Xbox; no retail XBE patch or emulator/hardware test.
 
 ## Implemented source changes
 
@@ -90,8 +157,8 @@ values. Updated controller, renderer and session fixtures are present
 but have not been executed in this turn. No full build, emulator or
 hardware qualification.
 
-Next: resolve the original settings storage/load/save path, qualify the
-radar draw entry and actual HUD element gates, then bind native labels,
+Next: finish tracing native preference field publication and actual
+HUD element gates, qualify a persistence backend, then bind native labels,
 value presentation, and action routing for the existing frames 43/44.
 Keep the five-position native ring. Do not enable the old extra-row
 interception. No XBE, original assets, saves, EEPROM or INI modified.
