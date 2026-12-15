@@ -44,8 +44,8 @@ argument. At 0x1AA057 [ESP] is the child object; 0x1AA05C is the return
 before the caller adjusts ESP. The script correlates the direct child
 with the original label, cursor, drained queue and three table identities.
 At 0x1AC6BB/0x1ACA46 the stack contains packet/count/transform/flags.
-At 0x1E5052 EDI points at descriptor+0xC (0x1E4DE4 loads the
-descriptor, then 0x1E4DED adds 0xC). The live source bytes are guarded
+At 0x1E5052 EDI points at descriptor+0xC (0x1E4DE7 loads the
+descriptor, then 0x1E4DF0 adds 0xC). The live source bytes are guarded
 before arming; the expected descriptor and FVF are checked against the
 same packet including all 36-byte vertex records. Captures contain raw
 geometry, packet digest, candidate WVP matrices and viewport. Projection
