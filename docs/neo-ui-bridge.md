@@ -15,7 +15,7 @@ camera bindings are still absent. No binary changes or hook installation.
 - Missing authentic HUD artwork is distinct from a failed or dirty backend.
   Missing art may display guides and the existing missing-art status; a
   failed callback is not silently treated as an absent texture.
-- Rejects reentrancy. The persistent CE_NeoUI is caller-owned, 60 bytes on
+- Rejects reentrancy. The persistent CE_NeoUI is caller-owned, 64 bytes on
   i386; temporary command and vertex structures are stack-only. No heap,
   second framebuffer, texture load or work while the UI is closed.
 - Guide colors are provisional opaque/translucent ARGB values, not artwork.
