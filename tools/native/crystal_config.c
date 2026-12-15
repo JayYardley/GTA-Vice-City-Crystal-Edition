@@ -2,6 +2,40 @@
 
 static float clamp(float x, float lo, float hi) { return x < lo ? lo : x > hi ? hi : x; }
 static float minf(float a, float b) { return a < b ? a : b; }
+/* The editor lives in an uncalibrated safe raster layer, independent of
+ * scene/HUD preview and its user-selected aspect. Rebuild only on entry. */
+static void overlay_anchor(CE_Overlay *o)
+{
+    float w=CE_OVERLAY_WIDTH*o->unit_x,h=CE_OVERLAY_HEIGHT*o->unit_y;
+    o->panel.left=(o->corner&1u)?o->safe.right-w:o->safe.left;
+    o->panel.top=(o->corner&2u)?o->safe.bottom-h:o->safe.top;
+    o->panel.right=o->panel.left+w;
+    o->panel.bottom=o->panel.top+h;
+}
+static int overlay_init(CE_Config *c)
+{
+    CE_Profile factory;
+    CE_Geometry g;
+    CE_Overlay o;
+    float u;
+    if (!ce_factory_profile(c->mode,c->entry.width,c->entry.height,0,
+                            c->entry.display_aspect,&factory) ||
+        !ce_geometry(&factory,&g) || !ce_menu_bounds(c->mode,&g,&o.safe)) return 0;
+    u=(float)c->entry.height/480.0f;
+    u=minf(u,(o.safe.right-o.safe.left)*g.pixel_aspect*.70f/CE_OVERLAY_WIDTH);
+    u=minf(u,(o.safe.bottom-o.safe.top)*.80f/CE_OVERLAY_HEIGHT);
+    o.unit_y=u; o.unit_x=u/g.pixel_aspect;
+    o.first=o.corner=o.hidden=0;
+    overlay_anchor(&o);
+    c->overlay=o;
+    return 1;
+}
+static void overlay_follow(CE_Config *c)
+{
+    if(c->row<c->overlay.first)c->overlay.first=c->row;
+    if(c->row>=c->overlay.first+CE_OVERLAY_ROWS)
+        c->overlay.first=c->row-CE_OVERLAY_ROWS+1;
+}
 static int preview(CE_Config *c, const CE_Profile *p)
 {
     CE_Geometry g;
@@ -15,7 +49,7 @@ int ce_config_open(CE_Config *c, CE_VideoMode mode, const CE_Profile *active)
     CE_Config n;
     if (!c || !active) return 0;
     n.page=CE_CONFIG; n.row=n.pending=0; n.mode=mode; n.entry=*active;
-    if (!preview(&n,active)) return 0;
+    if (!preview(&n,active) || !overlay_init(&n)) return 0;
     *c=n;
     return 1;
 }
@@ -37,7 +71,7 @@ const char *ce_config_label(const CE_Config *c, unsigned row)
 int ce_config_aspect(CE_Config *c, float aspect)
 {
     CE_Profile p;
-    if (!c || c->page!=CE_CALIBRATION || c->pending) return 0;
+    if (!c || c->page!=CE_CALIBRATION || c->pending || c->overlay.hidden) return 0;
     p=c->preview; p.display_aspect=aspect;
     return preview(c,&p);
 }
@@ -48,11 +82,26 @@ CE_Result ce_config_step(CE_Config *c, CE_Input input)
     CE_Profile p;
     if (!c || c->page==CE_CLOSED || c->pending) return CE_NO_CHANGE;
     count=c->page==CE_CONFIG ? 2 : CE_CAL_ROWS;
-    if (input==CE_UP) { c->row=(c->row+count-1)%count; return CE_NO_CHANGE; }
-    if (input==CE_DOWN) { c->row=(c->row+1)%count; return CE_NO_CHANGE; }
+    if (c->page==CE_CALIBRATION) {
+        if (input==CE_TOGGLE_OVERLAY) { c->overlay.hidden^=1u; return CE_NO_CHANGE; }
+        if (c->overlay.hidden && input!=CE_BACK) return CE_NO_CHANGE;
+        if (input==CE_MOVE_OVERLAY) {
+            c->overlay.corner=(c->overlay.corner+1u)&3u;
+            overlay_anchor(&c->overlay);
+            return CE_NO_CHANGE;
+        }
+    }
+    if (input==CE_UP || input==CE_DOWN) {
+        c->row=(c->row+(input==CE_UP?count-1:1))%count;
+        if(c->page==CE_CALIBRATION)overlay_follow(c);
+        return CE_NO_CHANGE;
+    }
     if (c->page==CE_CONFIG) {
         if (input==CE_BACK || (input==CE_SELECT && c->row==1)) { c->page=CE_CLOSED; return CE_EXIT; }
-        if (input==CE_SELECT && c->row==0) { c->page=CE_CALIBRATION; c->row=0; return CE_PREVIEW; }
+        if (input==CE_SELECT && c->row==0) {
+            if(!overlay_init(c))return CE_NO_CHANGE;
+            c->page=CE_CALIBRATION; c->row=0; return CE_PREVIEW;
+        }
         return CE_NO_CHANGE;
     }
     if (input==CE_BACK || (input==CE_SELECT && c->row==CE_CANCEL)) {

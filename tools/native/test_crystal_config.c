@@ -12,12 +12,55 @@ static void line(void *ctx,CE_Guide k,float x,float y,float X,float Y){
     l->n++;if(k==CE_GUIDE_CORNERS)l->corners++;
     if(k==CE_GUIDE_CIRCLE){l->circles++;if(x<l->xlo)l->xlo=x;if(X<l->xlo)l->xlo=X;if(x>l->xhi)l->xhi=x;if(X>l->xhi)l->xhi=X;if(y<l->ylo)l->ylo=y;if(Y<l->ylo)l->ylo=Y;if(y>l->yhi)l->yhi=y;if(Y>l->yhi)l->yhi=Y;}
 }
+static void overlay_inside(const CE_Config *c)
+{
+    const CE_Overlay *o=&c->overlay;
+    assert(o->panel.left>=o->safe.left-.002f&&o->panel.right<=o->safe.right+.002f);
+    assert(o->panel.top>=o->safe.top-.002f&&o->panel.bottom<=o->safe.bottom+.002f);
+    assert(o->panel.left>=0&&o->panel.right<=c->entry.width);
+    assert(o->panel.top>=0&&o->panel.bottom<=c->entry.height);
+    assert(o->unit_x>0&&o->unit_y>0);
+    assert(o->first<=CE_CAL_ROWS-CE_OVERLAY_ROWS);
+    assert(c->row>=o->first&&c->row<o->first+CE_OVERLAY_ROWS);
+}
+static void overlay_test(CE_VideoMode m,const CE_Profile *p)
+{
+    CE_Config c; CE_Rect first; CE_Profile before;
+    unsigned i;
+    assert(ce_config_open(&c,m,p)&&ce_config_step(&c,CE_SELECT)==CE_PREVIEW);
+    assert(c.overlay.first==0&&!c.overlay.hidden&&c.overlay.corner==0);
+    overlay_inside(&c); first=c.overlay.panel;
+    for(i=0;i<CE_CAL_ROWS*2;i++){ce_config_step(&c,CE_DOWN);overlay_inside(&c);}
+    assert(c.row==0&&c.overlay.first==0);
+    ce_config_step(&c,CE_UP);overlay_inside(&c);
+    assert(c.row==CE_CANCEL&&c.overlay.first==CE_CAL_ROWS-CE_OVERLAY_ROWS);
+    for(i=0;i<CE_CAL_ROWS;i++){ce_config_step(&c,CE_UP);overlay_inside(&c);}
+    ce_config_step(&c,CE_DOWN);assert(c.row==0&&c.overlay.first==0);
+    for(i=0;i<4;i++){ce_config_step(&c,CE_MOVE_OVERLAY);overlay_inside(&c);}
+    assert(!memcmp(&first,&c.overlay.panel,sizeof first));
+    ce_config_step(&c,CE_TOGGLE_OVERLAY);assert(c.overlay.hidden);
+    before=c.preview;
+    assert(ce_config_step(&c,CE_RIGHT)==CE_NO_CHANGE);
+    assert(ce_config_step(&c,CE_DOWN)==CE_NO_CHANGE&&c.row==0);
+    assert(!ce_config_aspect(&c,2.0f));
+    assert(!memcmp(&before,&c.preview,sizeof before));
+    ce_config_step(&c,CE_TOGGLE_OVERLAY);assert(!c.overlay.hidden);
+    assert(ce_config_step(&c,CE_RIGHT)==CE_PREVIEW);
+    assert(ce_config_aspect(&c,2.333333f));
+    assert(!memcmp(&first,&c.overlay.panel,sizeof first));
+    row(&c,CE_HUD_X);assert(ce_config_step(&c,CE_RIGHT)==CE_PREVIEW);
+    assert(!memcmp(&first,&c.overlay.panel,sizeof first));
+    ce_config_step(&c,CE_TOGGLE_OVERLAY);
+    assert(ce_config_step(&c,CE_BACK)==CE_RESTORE&&!memcmp(&c.preview,p,sizeof *p));
+    assert(ce_config_step(&c,CE_SELECT)==CE_PREVIEW&&!c.overlay.hidden&&c.overlay.first==0);
+}
 static void mode(CE_VideoMode m,unsigned w,unsigned h,int wide,float aspect){
     CE_Profile p; CE_Config c; CE_Geometry original;
     Lines l={0,0,0,(float)w,(float)h,(float)w,0,(float)h,0};
     assert(ce_factory_profile(m,w,h,wide,aspect,&p));
     p.scale_x=.97f;p.scale_y=.94f;p.lock_aspect=0;p.offset_x=3;p.offset_y=-2;p.hud_inset_x=.04f;
     assert(ce_geometry(&p,&original));
+    overlay_test(m,&p);
     assert(ce_config_open(&c,m,&p));
     assert(!strcmp(ce_config_title(&c),"Crystal Config"));
     assert(!strcmp(ce_config_label(&c,0),"Screen Calibration"));
@@ -58,6 +101,9 @@ int main(void){
     mode(CE_VIDEO_480P_60,640,480,0,0);mode(CE_VIDEO_480P_60,720,480,1,0);
     mode(CE_VIDEO_720P_60,1280,720,1,0);mode(CE_VIDEO_1080I_60,1920,1080,1,0);
     mode(CE_VIDEO_720P_60,1280,720,1,32.0f/9);
-    puts("Crystal Config: 9 active presentations, preview, navigation, guide circle, reset, cancel and apply passed");
+    mode(CE_VIDEO_720P_60,1280,720,1,5.0f/4);
+    mode(CE_VIDEO_720P_60,1280,720,1,16.0f/10);
+    mode(CE_VIDEO_720P_60,1280,720,1,21.0f/9);
+    puts("Crystal Config: 12 presentations, scroll/focus/hide/anchor, preview, guides, reset, cancel and apply passed");
     return 0;
 }

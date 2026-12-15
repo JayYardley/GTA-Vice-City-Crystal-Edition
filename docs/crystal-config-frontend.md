@@ -154,3 +154,41 @@ entry to the native settings navigation, and route its Screen Calibration
 item into this controller. Test return selection, native audio/focus,
 live guide drawing and per-mode default layout on stock hardware.
 R02 remains unchanged; no binary, EEPROM, save or asset writes.
+
+## Compact calibration overlay (source revision)
+
+The editor uses a dedicated safe output-space navigation layer rather than
+following the scene or HUD being edited. Default panel: top-left, 234 x 141
+physical reference units at 480 lines (about 37% of a 4:3 raster's width and
+29% of its height; 27% width at 16:9), five visible rows, single highlighted
+selection, scrollbar, and 184/255 straight background alpha (~72% opacity).
+The panel is scaled down proportionally if the physical safe width/height
+requires it. Labels/values are opaque for CRT readability. Only the panel
+background is translucent, not the whole calibration preview.
+
+Up/down scrolls the logical row list, including wraparound. The semantic
+CE_MOVE_OVERLAY action cycles the four safe corners and CE_TOGGLE_OVERLAY
+hides/restores the panel while leaving the guides visible. No adjustment or
+selection is accepted while hidden; Back still restores the entry snapshot.
+These actions are not mapped to Xbox buttons yet. The host must redraw on
+focus/overlay changes even when CE_NO_CHANGE indicates unchanged geometry.
+The overlay is based on factory safe margins and entry pixel aspect, not
+on calibration offsets, HUD margins or the aspect currently being edited.
+Re-entering starts in the top-left with the first row selected. The layout
+is fixed in output coordinates throughout that editing session. The panel
+metadata adds no textures, render targets, heap allocations or saved keys;
+the future native adapter must blend its background with the existing
+frontend draw path, preserve GPU state, and keep text/selection readable on
+interlaced output. Actual controller bindings and extreme-aspect text fit
+need hardware qualification; do not claim all per-element HUD editing is
+implemented. Reuse this scrolling/overlay contract for the later element
+selector after retail element bindings are qualified.
+
+The host SVG preview now consumes the actual overlay state and layout; its
+font and color treatment are illustrative, not a verified Xbox capture.
+Build with the existing three geometry/controller sources and
+preview_calibration.c. Optional second arguments: guides, last, hidden,
+right. The expanded controller tests cover scroll wrapping, focus staying
+visible, safe corners, hidden input isolation, and stable overlay geometry
+across profile edits for twelve presentations. Test execution and XBE
+integration are separate from this source revision.
