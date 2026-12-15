@@ -178,3 +178,79 @@ References:
 - https://github.com/XboxDev/xbedump/blob/master/xbestructure.h
 - https://github.com/Cxbx-Reloaded/Cxbx-Reloaded/blob/master/src/core/kernel/init/CxbxKrnl.cpp
 - https://xboxdevwiki.net/Kernel
+
+
+## Installed diagnostic builder (static qualification, 2026-12-15)
+
+The probe is an opt-in, separate output XBE. No retail source binary is
+modified or committed. Build from the repo root with Python 3 and GNU i386
+binutils (Linux or WSL):
+
+    python3 tools/build_mount_probe.py --link-test
+    python3 tools/build_mount_probe.py --output crystal-mount-probe.xbe
+
+The original header has zero-filled bytes from file offset 0xEDE to
+0x1940, ending immediately before the original PE header. The builder
+requires the selected range to remain empty and relocates the complete
+31-entry XBE section table from 0x370 to 0xF00, appending a 32nd entry
+at 0x15C8. Original name strings, reference counters, virtual addresses,
+raw offsets, and section contents are retained. The new .crdiag section
+is preloaded and writable/executable, with its own reference counter
+and a private aligned 4 KiB virtual page at VA 0x5D4000; raw bytes are
+appended at 0x2ED000. This is an experimental diagnostic allocation,
+not a decision to use writable executable pages for the final patch.
+
+A single nine-byte hook at 0x131345 branches to the probe once, then
+restores registers and flags, replays the displaced function prologue
+with an equivalent MOV encoding, and resumes at 0x13134E. The probe
+mounts Rev1 UDATA using the restricted helper, records the result,
+and immediately attempts unmount on success. It never opens a save
+file, redirects a save path, or alters enumeration results. The
+mount helper can open/create the existing parent UDATA directory,
+but opens the foreign title child without creating it. A failed
+unmount leaves the ownership marker set; reboot before other tests.
+
+Static qualification: GNU as/ld assembled and linked the shim and
+wrapper at the real proposed placement; objdump confirmed the hook
+restores registers/flags and branches to the correct continuation.
+An independent byte-level reconstruction using the two clean repository
+XBEs reproduced CRC32s 83A9CDC8 and 72FFA66D, checked all 31 original
+section digests (SHA-1 of little-endian raw size followed by raw bytes),
+then verified all 32 output section digests. The reference result is
+3,072,000 bytes, CRC32 4EDEAD09, with a 408-byte payload. The assembled
+payload addresses were:
+
+| Symbol | VA |
+|---|---:|
+| Mount | 005D4000 |
+| Unmount | 005D40F0 |
+| Hook | 005D4129 |
+| State | 005D4180 |
+
+No full Python builder execution, XBE load, xemu run, or retail-console
+run has been performed. The reference fingerprint assumes identical
+assembler output. The builder prints the actual addresses and CRC.
+As with the certificate-only experiment, a modded BIOS is required.
+
+### Probe state (six little-endian DWORDs, reference build)
+
+| VA | Meaning |
+|---|---|
+| 005D4180 | Magic CMT1 (31544D43) |
+| 005D4184 | Phase: 0 not entered, 1 in progress, 2 complete |
+| 005D4188 | Mount Win32 result, initially FFFFFFFF |
+| 005D418C | Unmount Win32 result, initially FFFFFFFF |
+| 005D4190 | Mount ownership flag |
+| 005D4194 | Drive character in low byte, X = 58h |
+
+Enter the normal save/load menu to reach native enumeration. Expected
+with an accessible 54540073 UDATA directory and unused X: link: phase 2,
+mount 0, unmount 0, owned 0, drive 58h. With no foreign directory or an
+existing X: mapping, mount must fail, unmount remains FFFFFFFF, owned 0,
+drive 0. Ordinary native save browsing must still work. Compare both
+UDATA roots before/after. The diagnostic runs only once per XBE launch;
+relaunch to test a different scenario. A successful mount/unmount proves
+directory-link access, not native foreign-save signature validation or
+SCM compatibility. The next runtime gate is a load-only foreign scan
+with explicitly routed validation and read calls; leave native writer and
+delete paths untouched.
