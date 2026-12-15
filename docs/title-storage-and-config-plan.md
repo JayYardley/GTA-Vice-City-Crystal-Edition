@@ -115,16 +115,17 @@ incompatible state; no silent loss of player progress.
 ## Embedded INI template and boot order
 
 The user will supply the clean INI schema/template, names, comments and
-defaults. Do not finalize a filename, keys or syntax independently.
-The earlier D:\mods\mods.ini sketch is superseded: one user-editable
-Crystal Edition configuration in the native UDATA title root is preferred.
+defaults. Do not finalize keys or syntax independently.
+The earlier D:\mods\mods.ini sketch and UDATA placement are superseded.
+User specified T:\CrystalHD.ini (physical E:\TDATA\5454000F\CrystalHD.ini)
+as the global Crystal Edition config, independent of mod banks.
 The template should be compiled into an allocated XBE data section,
 like the existing Steel Battalion pattern, and materialized as a file
 on first launch when absent. No external default INI is required for
 distribution; mods remain separate resource folders.
 
-The exact INI filename, parser grammar and hook contract await the
-user's template. Use bounded parsing, validated paths/IDs and deterministic
+The filename is CrystalHD.ini; parser grammar, default contents and hook
+contract await the user's template. Use bounded parsing, validated paths/IDs and deterministic
 priority; do not execute code from an INI. Include a schema version
 only once agreed with the user. Never replace an existing user INI
 simply because the XBE is newer. Missing-key handling and migrations
@@ -137,7 +138,7 @@ the error; offer an explicit no-mod safe restart if appropriate.
 
 Proposed initialization ordering:
 1. Native title storage is available; qualify the U: and T: lifetime.
-2. Locate/extract the embedded user template in UDATA when absent.
+2. Locate/extract the embedded user template at T:\CrystalHD.ini when absent.
 3. Parse once; validate selected mods and priority.
 4. Build the effective asset catalog and qualify required adaptations.
 5. Bind the paired save/title-state environment, initialize owned
