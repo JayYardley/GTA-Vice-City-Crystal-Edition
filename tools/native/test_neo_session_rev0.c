@@ -6,7 +6,7 @@ static unsigned states[32], commits, epoch;
 static int text_result=CE_NEO_OK, save_result=CE_NEO_OK;
 static CE_Profile applied;
 static CE_NeoSession s;
-static CE_NeoSessionProof p={0x5a4b68,0x5a4b68,0x1234,1,1,1280,720,CE_VIDEO_720P_60};
+static CE_NeoSessionProof p={0x5a4b68,0x5a4b68,0x1234,1,1,1280,720,CE_VIDEO_720P_60,CE_NEO_DISPLAY_PAGE};
 static CE_NeoCameraSample cam={1280,720,0,1};
 static int get(unsigned i,unsigned *v){assert(i<32);*v=states[i];return 1;}
 static int set(unsigned i,unsigned v){assert(i<32);states[i]=v;return 1;}

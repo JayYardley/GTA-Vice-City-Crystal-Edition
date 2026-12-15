@@ -11,7 +11,9 @@
 typedef struct {
     unsigned owner, top, resource, generation, layout, width, height;
     CE_VideoMode mode;
+    unsigned page;
 } CE_NeoSessionProof;
+enum { CE_NEO_DISPLAY_PAGE=6 };
 typedef struct {
     const CE_NeoBackend *backend;
     void *ctx;

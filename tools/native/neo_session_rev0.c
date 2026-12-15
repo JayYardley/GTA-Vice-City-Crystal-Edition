@@ -3,7 +3,7 @@
 static int valid(const CE_NeoSessionProof *p)
 {
     return p&&p->owner==MAIN&&p->top==MAIN&&p->resource&&
-        p->generation&&p->layout&&p->width&&p->height&&
+        p->generation&&p->layout&&p->width&&p->height&&p->page==CE_NEO_DISPLAY_PAGE&&
         p->mode>=CE_VIDEO_480I_60&&p->mode<=CE_VIDEO_1080I_60;
 }
 static int same(const CE_NeoSessionProof *a,const CE_NeoSessionProof *b)
