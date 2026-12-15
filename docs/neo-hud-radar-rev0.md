@@ -20,7 +20,7 @@ of the field, not the field address), copies its result to main+0x8C,
 then writes the DWORD to 0x440E7C. HUD handler 0x1855A1 toggles the
 byte at main+0x90, copies it to 0x440E7A, then uses main+0x110 and
 the inverted HUD state to refresh the native selection visual.
-Both call the common routine 0x2E5A0 with stack argument 0xAC and
+Both call the common routine 0x2E5AC (at 0x18559B and 0x1855D1) with stack argument 0xAC and
 EAX=0 (effect not yet qualified; do not label it a settings save).
 Display initialisation 0x1843AB uses the Radar DWORD directly and
 the inverted HUD byte when updating these same selection objects.
@@ -78,9 +78,17 @@ New/updated host fixtures (from tools/native):
     cc -std=c99 -O2 -Wall -Wextra -Werror screen_geometry.c screen_defaults.c crystal_config.c crystal_ui.c neo_primitive_rev0.c neo_ui_rev0.c neo_input_router.c neo_session_rev0.c test_neo_session_rev0.c -lm -o test_session
     ./test_session
 
-The retail region CRCs and relative call operands were independently
-read from the verified full XBE. Host fixture source has been added
-or updated; full repository compile/runtime qualification is separate.
+PASS: all 16 new region CRCs and seven direct call targets were
+checked against the complete original XBE through the repository
+connection (independent byte-level verification, not execution of the
+Python wrapper on a local XBE). The standalone C99 radar policy fixture
+compiled and passed locally with -O2 -Wall -Wextra -Werror. Local copies
+matched the committed files by length/CRC32 (radar_mode.h: 1310 bytes,
+4FB547F6; test_radar_mode.c: 913 bytes, 534F8A75). It covers all six
+master/preference combinations, forward/reverse wrap and invalid
+values. Updated controller, renderer and session fixtures are present
+but have not been executed in this turn. No full build, emulator or
+hardware qualification.
 
 Next: resolve the original settings storage/load/save path, qualify the
 radar draw entry and actual HUD element gates, then bind native labels,

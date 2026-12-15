@@ -1,6 +1,6 @@
 # Extensible Crystal Config root
 
-> **Planned next root entry (2026-12-16):** Radar Mode, before Back, per [Display slot reuse and HUD/radar policy](neo-display-slot-reuse.md). Keep the registry unchanged until the native radar getter/setter, persistence, and menu action are implemented and qualified.
+> **Planned next root entry (2026-12-16):** Radar Mode, before Back, per [Display slot reuse and HUD/radar policy](neo-display-slot-reuse.md). The [optional radar controller](neo-hud-radar-rev0.md) now has a guarded source-level registry entry and transaction contract; it remains hidden without a qualified native settings backend.
 
 Continues 344ed0f. Crystal Config is a dedicated root page, not a direct
 shortcut to Screen Calibration. The source-level root registry is now the
