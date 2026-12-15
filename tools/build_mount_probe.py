@@ -58,7 +58,7 @@ crystal_probe_hook:
 .Lprobe_done:
     popad
     popfd
-    /* Exact displaced 9-byte Rev0 function prologue. */
+    /* Replay the displaced Rev0 prologue (equivalent MOV encoding). */
     push ebp
     mov ebp, esp
     sub esp, 0x740
@@ -132,6 +132,8 @@ def install(cert_patched, payload, hook, state):
         flags, va, vs, raw, rs = struct.unpack_from("<5I", b, off)
         require(va >= BASE+0x2000 and va+vs <= VA, "virtual section overlap")
         require(raw >= 0x2000 and raw+rs <= RAW, "raw section overlap")
+        require(digest(b[raw:raw+rs]) == b[off+36:off+56],
+                f"original section {i} digest mismatch")
         ranges.append((va, va+vs))
     require(max(end for _, end in ranges) == BASE+0x5C3460,
             "original image end mismatch")
@@ -172,6 +174,11 @@ def install(cert_patched, payload, hook, state):
             "original section metadata changed")
     require(b[RAW:RAW+len(payload)] == payload and not any(b[RAW+len(payload):]),
             "unexpected appended bytes")
+    for i in range(OLD_COUNT+1):
+        off = NEW_TABLE+i*ENTRY_SIZE
+        raw, rs = struct.unpack_from("<2I", b, off+12)
+        require(digest(b[raw:raw+rs]) == b[off+36:off+56],
+                f"output section {i} digest mismatch")
     return bytes(b)
 
 def main():
@@ -190,7 +197,7 @@ def main():
         original, _ = certificate_build(args.root)
         patched = install(original, payload, hook, state)
         report.update(crc32=f"{zlib.crc32(patched):08X}", bytes=len(patched),
-                      native_save_paths_unchanged=True)
+                      native_save_paths_unchanged=True, verified_section_digests=32)
         if args.output:
             with args.output.open("xb") as f:
                 f.write(patched)
