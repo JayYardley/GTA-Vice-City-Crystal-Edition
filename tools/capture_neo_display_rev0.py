@@ -1,0 +1,272 @@
+"""One-shot read-only GDB capture of a Rev0 authored Display child.
+
+Source in Python-enabled GDB attached to a paused emulator:
+  source tools/capture_neo_display_rev0.py
+  ce-neo-capture 44 7 640 480 source/Rev0/34903733.xbe hud-7.json
+
+No native calls, guest data writes or XBE changes. Requires hardware
+breakpoints supported by the remote target. Stop on errors; no auto-resume.
+The output is diagnostic evidence, never a native focus or visibility proof.
+"""
+import hashlib
+import itertools
+import json
+import math
+from pathlib import Path
+import struct
+import zlib
+import gdb
+
+MAIN = 0x5A4B68
+OUTER, OUTER_END = 0x182F43, 0x182F48
+CHILD, CHILD_END = 0x1AA057, 0x1AA05C
+RAW = (0x1AC6BB, 0x1ACA46)
+POST = 0x1E5052
+SCRATCH = 0x5AAA44
+SIGNATURES = {
+    0x182F40: 'ff7704e8d8c90200',
+    OUTER_END: '5656e889710100',
+    CHILD: 'e844f7ffff83c60883c40c',
+    0x1AC6B4: '8b0d44aa5a0051e8b07b0200',
+    0x1ACA3F: '8b0d44aa5a0051e825780200',
+    0x1AC6CC: '6840a55a006a04',
+    0x1ACA57: '6840a55a006a04',
+    0x1E504D: 'e80e2dffff8b472883c404',
+}
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def read(address, size):
+    require(0 < address <= 0xFFFFFFFF and 0 < size <= 0x10000
+            and address + size <= 0x100000000, 'Invalid read span')
+    return bytes(gdb.selected_inferior().read_memory(address, size))
+
+
+def u(address):
+    require(not address & 3, 'Unaligned DWORD')
+    return struct.unpack('<I', read(address, 4))[0]
+
+
+def reg(name):
+    return int(gdb.parse_and_eval('$' + name)) & 0xFFFFFFFF
+
+
+def slist(ptr, count, stride):
+    require(ptr and not ptr & 3 and 0 < count <= 4096
+            and u(ptr+4) == count and u(ptr+8) >= count
+            and u(ptr+12) == stride, 'SList header mismatch')
+    base = u(ptr)
+    require(base and not base & 3 and base + count*stride <= 0x100000000,
+            'Invalid SList storage')
+    return base
+
+
+def snapshot(frame, index):
+    require(u(MAIN) == 0x2B2690 and read(MAIN+0x4C, 1) != b'\0'
+            and u(MAIN+0x6B0) == u(MAIN+0x6B4) == 6, 'Not settled main Display')
+    resource = u(MAIN+4)
+    require(resource and not u(resource) & 2, 'Resource busy')
+    queue = u(resource+0x20)
+    require(queue and u(queue+0x400) == u(queue+0x404) == 0, 'Pending commands')
+    labels = slist(u(resource+0xC), 151, 16)
+    for i in range(129, 135):
+        require(u(labels+i*16) == 2 and u(labels+i*16+8) == i-90, 'Label mismatch')
+    for offset, ordinal, payload in ((0x10,77,190),(0x14,74,187),
+                                    (0x20,72,186),(0x24,73,164),(0x48,82,10)):
+        require(u(MAIN+offset) == ordinal and u(labels+ordinal*16) == 3
+                and u(labels+ordinal*16+8) == payload, 'Button label mismatch')
+    root = slist(u(resource+8), 67, 60)
+    keys = slist(u(root+4), 45, 8)
+    cur = keys+frame*8
+    require(u(root+0x14) == cur and u(root+0x1C) == keys+44*8
+            and u(root+0x18) == (0 if frame == 44 else cur+8), 'Root cursor mismatch')
+    scene = u(root+0x20)
+    require(u(root+0x34) == u(root+0x38) == 0xFFFFFFFF
+            and scene == u(resource+0x24) and u(scene) == 1
+            and not u(scene+8) & 1, 'Root scene mismatch')
+    count = u(scene+0xB4)
+    require(0 <= index < count <= 4096, 'Child index out of range')
+    children = slist(u(scene+0xB0), count, 0x110)
+    pointers = slist(u(root+0x24), count, 4)
+    states = slist(u(root+0x2C), count, 0xA0)
+    child = children + index*0x110
+    require(child == u(pointers+index*4) == u(states+index*0xA0+4),
+            'Child mapping mismatch')
+    return dict(resource=resource, root=root, keys=keys, scene=scene,
+                child=child, count=count, frame=frame, index=index,
+                root_flags=u(root), root_time_bits=u(root+0xC))
+
+
+def run_to(sites, thread=None):
+    """Install only bounded, temporary hardware breakpoints for this phase."""
+    owned = []
+    try:
+        for address, condition in sites.items():
+            bp = gdb.Breakpoint('*%#x' % address,
+                                type=gdb.BP_HARDWARE_BREAKPOINT, internal=True)
+            owned.append(bp)
+            if condition:
+                bp.condition = condition
+        gdb.execute('continue', to_string=True)
+        pc = reg('pc')
+        require(pc in sites and (thread is None or gdb.selected_thread().ptid == thread),
+                'Unexpected stop or debugger thread; capture aborted')
+        return pc
+    finally:
+        for bp in owned:
+            if bp.is_valid():
+                bp.delete()
+
+
+def inside(sp, outer):
+    return 0 < outer-sp <= 0x100000
+
+
+def raw_packet(site):
+    sp = reg('esp')
+    packet, count, transform, flags = struct.unpack('<4I', read(sp,16))
+    require(packet == u(SCRATCH) and packet and not packet & 3
+            and 2 <= count <= 254 and count % 2 == 0
+            and (site != RAW[0] or count == 254), 'Invalid raw packet')
+    data = read(packet, count*36)
+    xyz = [struct.unpack_from('<3f', data, i*36) for i in range(count)]
+    require(all(math.isfinite(x) for v in xyz for x in v), 'Nonfinite raw vertex')
+    bounds = [list(map(min,zip(*xyz))), list(map(max,zip(*xyz)))]
+    return dict(site=site, packet=packet, count=count, transform=transform,
+                flags=flags, raw_bounds=bounds,
+                sha256=hashlib.sha256(data).hexdigest()), data
+
+
+def envelope(bounds, matrices, viewport, raster):
+    x,y,w,h,z0,z1 = viewport
+    rw,rh = raster
+    require(0 <= x < rw and 0 <= y < rh and 0 < w <= rw-x
+            and 0 < h <= rh-y and 0 <= z0 <= z1 <= 1, 'Invalid viewport')
+    points = []
+    for v in itertools.product(*zip(*bounds)):
+        q = (*v, 1.0)
+        for m in matrices:
+            q = tuple(sum(q[k]*m[k*4+j] for k in range(4)) for j in range(4))
+        a,b,c,d = q
+        if not all(map(math.isfinite,q)) or d <= 1e-6 or abs(a)>d or abs(b)>d or not 0<=c<=d:
+            return None  # conservative clipped/invalid corner
+        points.append((x+(a/d+1)*w/2, y+(1-b/d)*h/2))
+    return [min(p[0] for p in points), min(p[1] for p in points),
+            max(p[0] for p in points), max(p[1] for p in points)]
+
+
+def project(raw, data, raster):
+    packet, count = raw['packet'], raw['count']
+    desc = u(0x5AB478)+0x5AC2F8
+    require(desc <= 0xFFFFFFFF-0x3B and reg('edi') == desc+0xC
+            and u(0x2CBA2C) == desc and u(desc)&0xFFFF == count
+            and u(desc+4) == packet and u(desc+8) == 36
+            and u(desc+0xC) == raw['flags']|0x18 and u(desc+0x30) == 4
+            and u(desc+0x34) == 0x5AA540 and u(desc+0x38) == count
+            and u(SCRATCH) == packet and read(packet,count*36) == data,
+            'Descriptor/packet mismatch at post-FVF')
+    fvf = u(0x2CB500)
+    require(fvf == (0x142 if raw['flags']&1 else 0x42), 'FVF mismatch')
+    dev = u(0x286BE8)
+    require(dev and not dev&3 and dev <= 0xFFFFFFFF-0xEF7, 'Invalid device')
+    matrices = [struct.unpack('<16f', read(dev+off,64)) for off in (0xDE0,0xC60,0xCA0)]
+    viewport = struct.unpack('<4I2f', read(dev+0xEE0,24))
+    require(all(math.isfinite(x) for m in matrices for x in m)
+            and all(math.isfinite(x) for x in viewport), 'Nonfinite matrix/viewport')
+    return dict(fvf=fvf, device=dev, descriptor=desc, matrices=matrices,
+                viewport=viewport, candidate_bounds=envelope(raw['raw_bounds'],matrices,viewport,raster))
+
+
+def capture(frame, index, raster):
+    require(not any(bp.enabled for bp in (gdb.breakpoints() or ())),
+            'Disable other breakpoints before capture')
+    for va, signature in SIGNATURES.items():
+        expected = bytes.fromhex(signature)
+        require(read(va,len(expected)) == expected, 'Live instruction mismatch at %#x' % va)
+    # The operator must already be on the desired, settled Display row.
+    run_to({OUTER: None})
+    thread = gdb.selected_thread().ptid
+    outer_sp = reg('esp')
+    snap = snapshot(frame,index)
+    require(reg('edi') == MAIN and u(outer_sp) == snap['resource'],
+            'Draw is not the qualified main resource')
+    result = dict(schema=1, original_crc32='83A9CDC8', owner=snap,
+                  raster=raster, menu_dimensions=[u(0x2C0908),u(0x2C090C)],
+                  samples=[], status='candidate-only')
+    child = snap['child']
+    pc = run_to({CHILD:'*(unsigned int*)$esp == %#x' % child,
+                 OUTER_END:'$esp == %#x' % outer_sp},thread)
+    if pc == OUTER_END:
+        result['status'] = 'child-not-dispatched'
+        return result
+    child_sp = reg('esp')
+    require(inside(child_sp,outer_sp) and u(child_sp) == child
+            and snapshot(frame,index) == snap, 'Lost child scope')
+    result['type'] = u(child)
+    result['flags'] = u(child+8)
+    done = {CHILD_END:'$esp == %#x' % child_sp,
+            OUTER_END:'$esp == %#x' % outer_sp}
+    if result['type'] != 2 or not result['flags']&4 or u(child+0xB8):
+        result['status'] = 'unsupported-type-hidden-or-cached'
+        result['cache'] = u(child+0xB8) if result['type']==2 else None
+        require(run_to(done,thread) == CHILD_END,'Unexpected outer return')
+        return result
+    pending = None
+    for _ in range(128):
+        # At most four simultaneous hardware breakpoints. On a missing
+        # projection, preserve the raw event rather than manufacturing bounds.
+        sites = {CHILD_END:done[CHILD_END], RAW[0]:None, RAW[1]:None}
+        sites[POST if pending is not None else OUTER_END] = (
+            None if pending is not None else done[OUTER_END])
+        pc = run_to(sites,thread)
+        if pc == CHILD_END:
+            require(snapshot(frame,index) == snap, 'Owner or cursor changed')
+            if pending is not None:
+                pending[0]['projection_error'] = 'No matching post-FVF before child return'
+            if not result['samples']:
+                result['status'] = 'no-qualified-strip-path'
+            return result
+        require(pc != OUTER_END and inside(reg('esp'),child_sp),
+                'Escaped child stack scope')
+        if pc in RAW:
+            if pending is not None:
+                pending[0]['projection_error'] = 'Next raw batch before post-FVF'
+            pending = raw_packet(pc)
+            result['samples'].append(pending[0])
+        else:
+            try:
+                pending[0]['projection'] = project(*pending,raster)
+            except (ValueError,gdb.error) as error:
+                pending[0]['projection_error'] = str(error)
+            pending = None
+    raise ValueError('Capture event limit exceeded; no complete report')
+
+
+class Capture(gdb.Command):
+    def __init__(self):
+        super().__init__('ce-neo-capture',gdb.COMMAND_USER)
+
+    def invoke(self, argument, from_tty):
+        self.dont_repeat()
+        args = gdb.string_to_argv(argument)
+        require(len(args)==6, 'Usage: ce-neo-capture FRAME INDEX WIDTH HEIGHT ORIGINAL_XBE NEW_JSON')
+        frame,index,w,h = map(int,args[:4])
+        require(40<=frame<=44 and 0<=index<4096 and 0<w<=4096 and 0<h<=4096,
+                'Invalid frame, index or raster')
+        original = Path(args[4]).read_bytes()
+        require(len(original)==3067904 and zlib.crc32(original)==0x83A9CDC8,
+                'Original Rev0 identity mismatch')
+        output = Path(args[5])
+        require(not output.exists(), 'Refusing to overwrite capture')
+        report = capture(frame,index,(w,h))
+        with output.open('x',encoding='utf-8') as f:
+            json.dump(report,f,indent=2,allow_nan=False)
+            f.write('\n')
+        gdb.write('Saved candidate capture; guest remains stopped: '+str(output)+'\n')
+
+
+Capture()
