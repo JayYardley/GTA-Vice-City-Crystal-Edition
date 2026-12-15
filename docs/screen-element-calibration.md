@@ -205,3 +205,76 @@ Remaining gate: obtain/inspect original Rev0 font and HUD dictionaries,
 verify Xbox glyph tables, slant math, scaling, localization and draw
 callers before installing hooks. This follow-up is reference research
 and specification only; no new XBE modification or runtime test.
+
+
+## Expanded reVC screen-space audit (both reference trees)
+
+Cross-checked AltronMaxX/reVC at 9d44b7a5004a66d07b3e4b998a745502d8b2186a
+against mrxenginner/reVC's miami branch (Hud.cpp blob
+d7d8050fbb3150eb46fd84c7a93d356d31761ebe, main.cpp blob
+a412a9864a632172f95a347b6afc75baa06313e9). Both contain the main HUD,
+chase-stat display, slanted labels, script rectangles, separate mission
+complete/failed and wasted/busted styles, and a distinct after-fade pass.
+These are reference findings, not proof of retail Xbox availability, ABI
+or exact coordinates. Do not transplant PC input or fork-only fixes.
+
+### Additional gameplay preview candidates
+
+| Proposed stable semantic ID / family | Reference evidence (AltronMaxX) | Audit / placement requirement |
+| --- | --- | --- |
+| hud.chase.value / hud.chase.rank | Hud.cpp 684–734, ShowChaseStatOnScreen | Optional media-attention score and descriptive chase rank, independent rows below stars |
+| hud.message.mission_result | Hud.cpp 1376–1420, BigMessage[0] | Mission completion/failure, centered banner; preserve combined reward string |
+| hud.message.mission_title | Hud.cpp 1634–1676, BigMessage[1] | Separate script-style mission title, lower right |
+| hud.message.death_arrest | Hud.cpp 1431–1463, BigMessage[2] | Wasted/busted style, not the same anchor as mission passed |
+| hud.message.oddjob_primary / secondary / result | Hud.cpp 1546–1627, BigMessage[3–5] | Three separate styles; retain fade/slide and suppression by mission title |
+| hud.message.subtitle / help | Hud.cpp 1207–1253, 1262–1370 | Normal vs cutscene subtitle layout, wrapping and help background; record notice needs message-style trace |
+| hud.timer / hud.counter.* | Hud.cpp 971–1088 | Label/value or bar, flash timing and independent row placement; verify actual slot count |
+| script.text.* / script.rectangle.* | Hud.cpp 1128–1202, 1480–1540 | Text, textured sprites and solid rectangles before/after fade; preserve script coordinates, wrapping, font and original phase |
+| hud.radio | main.cpp 1578, MusicManager.DisplayRadioStationName | Separate owner from CHud; verify station selection/fade |
+| hud.pickup_text | main.cpp 1538, CPickups::RenderPickUpText | Verify whether screen-space or projected world-linked before exposing relocation |
+| hud.rampage | main.cpp 1594, CDarkel::DrawMessages | Rampage-related messaging; trace individual components/actual shared styles |
+| hud.garage_message | main.cpp 1595, CGarages::PrintMessages | Garage-related messages; identify shared vs separate rendering routes |
+| system.controller_message | main.cpp 1596, CPad::PrintErrorMessage | Controller error prompts; check native Xbox handling and safe recovery |
+| hud.replay | main.cpp 1537, CReplay::Display | Conditional replay display, if reachable on retail Xbox |
+| presentation.credits | main.cpp 1656, CCredits::Render | Distinct after-fade presentation; scrolling bounds and speed preserved |
+| aiming.scope / camera_viewfinder / laser_dot | Hud.cpp 274–422, main.cpp 1561–1576 | Scope/viewfinder and complementary border geometry; preserve true aim and clipping |
+| effects.screen_2d | main.cpp 1591, CSpecialFX::Render2DFXs | Enumerate actual overlays and distinguish fixed from projected/coverage-sensitive effects |
+
+The reVC HUD wanted stars are six FONT_STANDARD glyph draws (Hud.cpp
+650–681), not six assumed texture files. The radar disc uses separate
+shadow and color draws around map and blips (1091–1115). Preview each
+complete semantic item including visual dependencies, not each draw call
+as a separate editable widget by default.
+
+### Draw ordering and dynamically authored content
+
+The reference main.cpp 1527–1606 establishes the normal 2D pass:
+replay/pickup messages, widescreen borders, scope mask borders, radio,
+CHud, special 2D effects, timer/message producers, Darkel, garage,
+controller message and font flush. 1644–1658 adds a separate after-fade
+HUD, font flush and credits pass. Investigate both retail equivalents
+plus Neo frontend and movie paths. Several producer functions may only
+queue text or update state, so trace consumers rather than assume that
+every listed call draws immediately. Do not execute these gameplay
+producers to synthesize preview values.
+
+Treat script-defined text/sprite/rectangle positions as runtime-authored
+geometry. A stable class/style override is always preferable to guessing
+that a temporary script array index is a permanent element ID. Where
+persistent individual script IDs can be proven, namespace them by script
+identity/version; preserve the actual script's authored motion and
+before/after-fade phase. No SCM changes needed for the default editor.
+The all-elements preview should include representative entries for each
+qualified class/slot, with incompatible overlapping message styles
+selectable in isolation. No claim that arbitrary future mod-script
+instances can be listed statically.
+
+Reference links:
+https://github.com/AltronMaxX/reVC/blob/9d44b7a5004a66d07b3e4b998a745502d8b2186a/src/core/main.cpp
+https://github.com/mrxenginner/reVC/blob/miami/src/renderer/Hud.cpp
+https://github.com/mrxenginner/reVC/blob/miami/src/core/main.cpp
+
+Next: use this coverage map to cross-reference retail Rev0 callers,
+qualify semantic hooks and default coordinates, and identify any
+Xbox-only paths absent from both source trees. No binary changes or
+new runtime tests in this reference-only pass.
