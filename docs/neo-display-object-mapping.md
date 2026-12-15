@@ -186,3 +186,55 @@ binary; full Python wrapper not run on a mounted retail copy.
 Next: capture real pair types/backing, qualify emitted geometry
 and camera-adjusted projection, then owner-scoped highlight and
 input integration. No XBE, saves, assets, INI or EEPROM changed.
+
+## Follow-up: bounded raw strip submission extent
+
+Original Rev0 XBE read in full, length 3,067,904 and CRC32 83A9CDC8.
+In the uncached type-2 path with record bit 0 clear, the call to
+0x1ACA90 tail-jumps to 0x1AC520. The builder writes pairs of 36-byte
+vertices, first three DWORDs XYZ, packed colour at +0x18 and optional
+UV at +0x1C/+0x20. The loop starts the batch count at zero, increments
+by two, checks against 0xFE at the top and flushes before continuing.
+At 0x1AC6BB (full batch) and 0x1ACA46 (final batch), it passes the
+scratch pointer from [0x5AA544], count and additional arguments to
+0x1D4270. On success, the caller invokes 0x1D4340 with primitive
+argument 4, 0x5AA540 and count, then calls 0x1D4310. Do not treat
+0x5AA540 itself as the 36-byte vertex buffer. 0x1D4270 stores stride
+0x24 in the backend context and invokes further processing; hence raw
+XYZ at entry is NOT necessarily projected screen-space geometry.
+The cached path and record-bit-0-set path remain distinct/unqualified.
+
+Added tools/native/neo_strip_bounds_rev0.h, an optional synchronous
+raw extent reader with no allocation, float arithmetic, native calls
+or writes. Only the two exact call sites and bit-0-clear uncached
+record are accepted, with 2..254 even vertices and exactly 254 at the
+full-batch site. It checks the global scratch pointer before/after,
+arithmetic range and finite XYZ. Negative zero is normalized. The
+reader is only valid before scratch reuse on the owning frontend
+thread; a stable pointer alone does not prove stable contents.
+Caller must establish current object/record ownership and keep
+the packet stable during capture. The result cannot authorize
+highlight suppression, input takeover, or final row placement.
+
+Host fixture PASS on local copies with matching mocked dependency
+declarations:
+    cd tools/native
+    cc -std=c99 -O2 -Wall -Wextra -Werror test_neo_strip_bounds_rev0.c -o test_strip
+    ./test_strip
+764 individual failed reads at maximum batch, nonfinite values,
+negative coordinates, signed zero, malformed count/site/path,
+address overflow and scratch pointer relocation; unchanged output
+on failure. Freestanding i386 -Os wrapper object: 570 bytes text
+(including object metadata counted by size), zero data/BSS and no
+undefined symbols; not a measured runtime footprint. The audit
+region CRCs and relative calls were checked against the repository
+XBE. Full Python audit not run on a locally mounted retail copy.
+No XBE, asset, EEPROM, save or INI changes. No emulator/hardware test.
+
+Next practical milestone: trace the backend's actual projected
+output, then capture the native candidate pair under the live
+resource-owned draw boundary. Keep the diagnostic off by default;
+do not sample a full batch every frame. No additional raw shape
+probes are needed unless live evidence identifies an alternate
+backing path. Complete owner-scoped highlight and native menu
+input integration only after screen-space row geometry is verified.
