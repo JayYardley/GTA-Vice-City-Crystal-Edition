@@ -26,8 +26,9 @@ int ce_rev0_camera_capture(CE_NeoRead32 read,void *ctx,const CE_NeoCameraProof *
     READ(cam+0x60,raster);if(!aligned_ptr(raster,0x10))return 0;
     READ(raster+0x0c,s.width);READ(raster+0x10,s.height);
     if(s.width!=p->width||s.height!=p->height)return 0;
-    READ(0x2c0908u,v);if(v!=s.width)return 0;
-    READ(0x2c090cu,v);if(v!=s.height)return 0;
+    /* Width/height order matches the recorded Rev0 R01 video map. */
+    READ(0x2c090cu,v);if(v!=s.width)return 0;
+    READ(0x2c0908u,v);if(v!=s.height)return 0;
     READ(0x5ac2d8u,v);s.z=as_float(v); /* same word as 0x1ce470 */
     READ(cam+0x80,v);near_plane=as_float(v);
     if(!(s.z>=0&&s.z<=1&&near_plane>=0.000001f&&near_plane<=1000000.0f))return 0;
