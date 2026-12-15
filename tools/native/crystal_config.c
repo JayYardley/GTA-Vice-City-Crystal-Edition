@@ -48,7 +48,7 @@ int ce_config_open(CE_Config *c, CE_VideoMode mode, const CE_Profile *active)
 {
     CE_Config n;
     if (!c || !active) return 0;
-    n.page=CE_CONFIG; n.row=n.pending=0; n.mode=mode; n.entry=*active;
+    n.page=CE_CONFIG; n.row=n.pending=n.apply_failed=0; n.mode=mode; n.entry=*active;
     if (!preview(&n,active) || !overlay_init(&n)) return 0;
     *c=n;
     return 1;
@@ -100,7 +100,7 @@ CE_Result ce_config_step(CE_Config *c, CE_Input input)
         if (input==CE_BACK || (input==CE_SELECT && c->row==1)) { c->page=CE_CLOSED; return CE_EXIT; }
         if (input==CE_SELECT && c->row==0) {
             if(!overlay_init(c))return CE_NO_CHANGE;
-            c->page=CE_CALIBRATION; c->row=0; return CE_PREVIEW;
+            c->page=CE_CALIBRATION; c->row=c->apply_failed=0; return CE_PREVIEW;
         }
         return CE_NO_CHANGE;
     }
@@ -135,11 +135,11 @@ CE_Result ce_config_step(CE_Config *c, CE_Input input)
 int ce_config_ack(CE_Config *c, int success)
 {
     if (!c || c->page!=CE_CALIBRATION || !c->pending) return 0;
-    c->pending=0;
+    c->pending=0; c->apply_failed=!success;
     if (success) { c->entry=c->preview; c->page=CE_CONFIG; c->row=0; }
     return 1;
 }
-void ce_config_abort(CE_Config *c) { if(c) { c->page=CE_CLOSED; c->pending=0; } }
+void ce_config_abort(CE_Config *c) { if(c) { c->page=CE_CLOSED; c->pending=c->apply_failed=0; } }
 
 /* Clip every primitive to legal pixel coordinates; scene may exceed raster. */
 static int clip(float p,float q,float *lo,float *hi)

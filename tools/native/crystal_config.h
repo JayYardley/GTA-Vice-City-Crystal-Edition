@@ -27,7 +27,7 @@ typedef struct {
 
 typedef struct {
     CE_ConfigPage page;
-    unsigned row, pending;
+    unsigned row, pending, apply_failed;
     CE_VideoMode mode;
     CE_Profile entry, preview;
     CE_Geometry geometry;

@@ -96,7 +96,7 @@ int ce_ui_draw(const CE_Config *c,const CE_UI *ui)
         rect(ui,x+w-6*u,top,3*u,track,0x668593a3u);
         rect(ui,x+w-6*u,top+track*first/CE_CAL_ROWS,3*u,thumb,0xfff4a1d0u);
         label(ui,o,x+8*u,y+(CE_OVERLAY_HEIGHT-5)*v,9,0xffdbe4edu,0,
-              real?"Scroll / adjust":"HUD assets unavailable");
+              c->apply_failed?"Apply failed - retry":real?"Scroll / adjust":"HUD assets unavailable");
     }else{
         rect(ui,x,y,w,(CE_OVERLAY_HEADER+2*CE_OVERLAY_ROW_HEIGHT+CE_OVERLAY_FOOTER)*v,0xb8101722u);
         label(ui,o,x+8*u,y+17*v,13,0xfff4a1d0u,0,ce_config_title(c));
