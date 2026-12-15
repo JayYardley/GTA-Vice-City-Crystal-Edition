@@ -66,6 +66,17 @@ retail archive counts above came from a separate ZIP analysis, not an
 execution of the new Python tool against the full archives. Runtime not
 tested.
 
+## Mod save isolation (required)
+
+The separate bank policy in docs/native-mod-loader-plan.md takes precedence
+when mods are enabled. Vanilla and each ordered enabled mod configuration
+have independent eight-slot save environments; no automatic cross-bank
+imports or fallback. Semantic compatibility remains necessary for changes
+within a bank (e.g. a new version of the same mod) and any future explicit
+copy-only migration. Base and effective asset provenance must be verified
+before applying save state. This design does not promise that arbitrary
+script or map changes are semantically compatible.
+
 ## Runtime architecture and non-negotiable safety policy
 
 Keep the original Rev0 title identity and native save authentication.
