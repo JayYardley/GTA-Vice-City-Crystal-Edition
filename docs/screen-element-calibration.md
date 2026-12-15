@@ -278,3 +278,61 @@ Next: use this coverage map to cross-reference retail Rev0 callers,
 qualify semantic hooks and default coordinates, and identify any
 Xbox-only paths absent from both source trees. No binary changes or
 new runtime tests in this reference-only pass.
+
+
+## Retail-first authority and independently checked asset references
+
+User instruction: the original Xbox executable takes precedence over both
+reVC trees. Treat reVC as a search aid only: even matching forks are not
+independent proof. Exact Xbox assets, code, constants, modes, styles,
+visibility, timing, calling conventions and tested retail behavior govern
+all patches. Do not ship a guessed source-derived hook/default. Record
+reference-only, retail statically verified, emulator tested and hardware
+tested separately.
+
+Fresh binary read: source/Rev0/34903733.xbe, Git blob
+2d08f18b3b00c1dce5db0f1b64a34ef9d07c02fc; decoded size 3,067,904 bytes,
+independently calculated CRC32 83A9CDC8, base VA 0x10000. .text maps raw
+0x2000 to VA 0x12000, length 2,022,336. The following strings and raw
+absolute operand references are confirmed from this exact binary. An
+operand VA is not a function entry, and not by itself a safe detour site.
+
+| Retail string | String VA | .text immediate operand VA(s) |
+| --- | --- | --- |
+| MODELS\\FONTS.TXD | 0x2AFE78 | 0x11315A |
+| fonts | 0x2AFE8C | 0x11314D, 0x11329E |
+| font2m | 0x2AFE70 | 0x113179 |
+| font2 | 0x2AFE68 | 0x11317E |
+| font1m | 0x2AFE60 | 0x11318D |
+| font1 | 0x2AFE58 | 0x113192 |
+| MODELS/HUD.TXD | 0x2AFEC8 | 0x117A16 |
+| hud | 0x2AD5D0 | 0x9EA45, 0x117A09, 0x117D0D |
+| CHSE | 0x2AFEA8 | 0x119C07, 0x119C2D |
+| radar_centre | 0x2AD5C0 | 0x9EA5B |
+| radar_north | 0x2AD5AC | 0x9EA74 |
+| sitesniper | 0x2AFF50 | 0x117B1C |
+| siterocket | 0x2AFF68 | 0x117B36 |
+| sitelaser | 0x2AFF24 | 0x117B50 |
+| laserdotm / laserdot | 0x2AFF00 / 0x2AFF0C | 0x117B69 / 0x117B6E |
+| viewfinder_128m / viewfinder_128 | 0x2AFEE0 / 0x2AFEF0 | 0x117B87 / 0x117B8C |
+| D:\\neo\\UserInterface\\fonts\\ | 0x2B3010 | 0x1828F6 |
+
+Instruction bytes around the two dictionary load paths independently
+agree on a common direct call target (0x12D274), with distinct filename
+operands:
+- at 0x113159: B9 78 FE 2A 00 E8 11 A1 01 00
+- at 0x117A15: B9 C8 FE 2A 00 E8 55 58 01 00
+
+The font atlas/mask pairs have matching direct call target 0x124FAF:
+- at 0x113178: 68 70 FE 2A 00 68 68 FE 2A 00 68 6C 86 51 00 E8 23 1E 01 00
+- at 0x11318C: 68 60 FE 2A 00 68 58 FE 2A 00 68 70 86 51 00 E8 0F 1E 01 00
+
+These are strong initialization anchors, not proof of function ABI or
+glyph semantics. The Neo font directory has a separate live-reference
+candidate, so native frontend typography cannot be assumed to share
+the gameplay atlas. The binary contains strings radardisc, siteM16,
+siteM16m, sitesniperm, sitelaserm, bleeder and fist; a direct .text
+reference was not found in this scan for those strings. Inspect pointer
+tables and indirect references instead of treating them as absent.
+No retail hook, asset extraction, coordinate validation or XBE change
+was performed here.
