@@ -85,6 +85,16 @@ def audit(data):
         op = read(va, 5)
         if op[0] != 0xE8 or va+5+struct.unpack_from("<i", op, 1)[0] != target:
             raise ValueError(f"HUD/radar call mismatch at {va:08X}")
+    # Both replaced CALLs share the dispatcher return path. That path
+    # overwrites EAX with EBX and restores the saved EDI/ESI/EBX.
+    # Keep the original register setup and branch destinations intact.
+    if read(0x184A9D, 50) != bytes.fromhex(
+        "3b05bc003d007511e858ecffff8bf0e8cc0a0000e9fd030000"
+        "3b05c0003d007511e83fecffff8bd0e8d70a0000e9e4030000"
+    ):
+        raise ValueError("Display event dispatch ABI mismatch")
+    if read(0x184EB3, 4) != bytes.fromhex("8bc3eb0c") or read(0x184EC3, 4) != bytes.fromhex("5f5e5bc3"):
+        raise ValueError("Display event return ABI mismatch")
     for va, target in JE_TARGETS:
         op = read(va, 6)
         if op[:2] != b"\x0f\x84" or va+6+struct.unpack_from("<i", op, 2)[0] != target:
