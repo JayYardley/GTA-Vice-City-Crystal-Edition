@@ -536,3 +536,115 @@ class NavigationCapture(gdb.Command):
 
 
 NavigationCapture()
+
+# Selection animation lookup uses the existing 67-entry animation list.
+# No full-file audit: the recorded baseline is immutable; live handler bytes
+# and same-draw ownership remain checked.
+VALUE_GUARDS = {
+    0x184A9D: '3b05bc003d007511e858ecffff8bf0e8cc0a0000e9fd030000'
+              '3b05c0003d007511e83fecffff8bd0e8d70a0000e9e4030000',
+}
+
+
+def selection_bindings(snap, word, raw, checked_list, child_snapshot):
+    """Identify actual selection animation/scene objects, not labels by guess.
+
+    Called while stopped at the qualified outer draw. Return only raw
+    candidates; do not authorize an object mutation or native call.
+    """
+    root = checked_list(word(snap['resource']+8), 67, 60)
+    require(root == snap['root'], 'Animation list changed')
+    child_base = snap['child'] - snap['index']*0x110
+    require(child_base > 0 and child_base+snap['count']*0x110 <= 0x100000000,
+            'Invalid child extent')
+
+    def object_info(ptr):
+        require(ptr and not ptr&3, 'Invalid object')
+        return dict(address=ptr, type=word(ptr), flags=word(ptr+8),
+                    matrix_words=list(struct.unpack('<16I',raw(ptr+0x10,64))))
+
+    def selection(offset):
+        ptr = word(MAIN+offset)
+        # 0x1B04C0 consumes the inline animation at record+4, not
+        # the outer record. Refuse ambiguous or non-list pointers.
+        delta = ptr-root-4
+        require(0 <= delta < 67*60 and delta%60 == 0 and delta != 0,
+                'Selection pointer is not a non-root inline animation')
+        record = root+delta
+        table = word(record+4)
+        require(table and not table&3, 'Invalid keyframe table')
+        count = word(table+4)
+        keys = checked_list(table,count,8)
+        current,next_key,final = (word(record+i) for i in (0x14,0x18,0x1C))
+        require(keys <= current <= final == keys+(count-1)*8 and
+                (current-keys)%8 == 0 and
+                next_key == (0 if current == final else current+8),
+                'Invalid selection animation cursor')
+        scene = word(record+0x20)
+        info = object_info(scene)
+        d = scene-child_base
+        direct = None
+        if 0 <= d < snap['count']*0x110 and d%0x110 == 0:
+            direct = d//0x110
+            child = child_snapshot(snap['frame'],direct)
+            require(child['child'] == scene and child['root'] == root and
+                    child['resource'] == snap['resource'] and
+                    child['scene'] == snap['scene'], 'Direct scene mismatch')
+        return dict(field=offset, pointer=ptr, companion=word(MAIN+offset+4),
+                    animation_index=delta//60, keyframe_count=count,
+                    current=(current-keys)//8, parent_words=[word(record+0x34),
+                    word(record+0x38)], scene=info, direct_root_child=direct)
+
+    radar,hud = selection(0x108),selection(0x110)
+    require(radar['pointer'] != hud['pointer'], 'Selection animations alias')
+    radar_pref,hud_pref = word(0x440E7C),raw(0x440E7A,1)[0]
+    local_radar,local_hud = word(MAIN+0x8C),raw(MAIN+0x90,1)[0]
+    # The authored last-two-row text candidates are not certified labels.
+    candidates = []
+    for index in (303,304,310,311):
+        child = child_snapshot(snap['frame'],index)
+        require(child['resource'] == snap['resource'] and child['root'] == root and
+                child['scene'] == snap['scene'] and child['count'] == snap['count'] and
+                child['child'] == child_base+index*0x110, 'Label candidate mismatch')
+        candidates.append(dict(index=index, **object_info(child['child'])))
+    return dict(radar=radar,hud=hud, native_radar=radar_pref,native_hud=hud_pref,
+                local_radar=local_radar,local_hud=local_hud,
+                radar_consistent=0<=radar_pref<=2 and radar_pref==local_radar==radar['current'],
+                hud_consistent=hud_pref in (0,1) and hud_pref==local_hud and
+                               hud['current']==1-hud_pref,
+                label_candidates=candidates)
+
+
+class ValueCapture(gdb.Command):
+    def __init__(self):
+        super().__init__('ce-neo-capture-values',gdb.COMMAND_USER)
+
+    def invoke(self, argument, from_tty):
+        self.dont_repeat()
+        args = gdb.string_to_argv(argument)
+        require(len(args)==2,'Usage: ce-neo-capture-values FRAME NEW_JSON')
+        frame = int(args[0])
+        require(40<=frame<=44,'Invalid Display frame')
+        output = Path(args[1])
+        require(not output.exists(),'Refusing to overwrite capture')
+        for va, signature in VALUE_GUARDS.items():
+            expected = bytes.fromhex(signature)
+            require(read(va,len(expected)) == expected,'Live event signature mismatch')
+        thread,outer_sp = begin_capture()
+        snap = snapshot(frame,7)
+        require(reg('edi')==MAIN and u(outer_sp)==snap['resource'],
+                'Not the qualified main draw')
+        values = selection_bindings(snap,u,read,slist,snapshot)
+        require(snapshot(frame,7)==snap and
+                selection_bindings(snap,u,read,slist,snapshot)==values,
+                'Selection binding changed during capture')
+        report = dict(schema=1,kind='display-value-binding-candidates',
+                      status='candidate-only',original_crc32='83A9CDC8',
+                      owner=snap,debugger_thread=thread,values=values)
+        with output.open('x',encoding='utf-8') as f:
+            json.dump(report,f,indent=2,allow_nan=False)
+            f.write('\n')
+        gdb.write('Saved value binding candidates; guest remains stopped: '+str(output)+'\n')
+
+
+ValueCapture()
