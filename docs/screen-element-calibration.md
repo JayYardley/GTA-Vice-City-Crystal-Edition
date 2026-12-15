@@ -138,3 +138,70 @@ wrapping ce_element_place compiled with -m32 -ffreestanding
 This is object size, not final XBE or measured runtime overhead.
 No native menu bindings, INI persistence, resolved retail element coordinates,
 real Xbox draw hooks or console qualification are implied.
+
+
+## Font, slant and all-elements preview follow-up
+
+User's additional screenshot references (chat only, not repository files):
+mission passed / $800 and lower-centred record text (1000040138.jpg);
+vehicle-entered label Admiral (1000040139.jpg); previous Ocean Beach label.
+The first image is presented at 1536x864: mission banner approximately at
+mid-screen, record note roughly 78–80% down the image. These are visual
+observations, not verified retail Xbox output coordinates. The Admiral and
+Ocean Beach labels are separate semantic items, with an upward baseline slope.
+
+Community font identification:
+https://gta.fandom.com/wiki/Fonts — Pricedown (heading/statistics/mission
+passed), Rage Italic (vehicle/district/mission title), SF Arborcrest
+(ammo/subtitles/general text), SF Arborcrest CAPS (radio). Not a retail
+asset provenance claim. Prefer original Xbox glyph atlases, metrics, masks
+and renderer; no external TTF dependency or font redistribution.
+
+Concrete reVC reference evidence, pinned to AltronMaxX/reVC
+9d44b7a5004a66d07b3e4b998a745502d8b2186a (not Xbox addresses):
+- src/renderer/Font.cpp:454–505 loads MODELS/FONTS.TXD and binds font2/font2m
+  and font1/font1m. 2072–2081 maps FONT_HEADING to FONT_STANDARD with
+  bFontHalfTexture enabled. FONT_BANK is the script-style slot; do not infer
+  a commercial font identity from this enum's name.
+- Hud.cpp:810–831 (zone) and 910–930 (vehicle): FONT_BANK, right justified,
+  scale (1.7,1.8) with language-specific X adjustments, black shadow 2,
+  slant 0.15, slant reference and print at right minus 32, bottom minus
+  128 (zone) or 105 (vehicle), respective colors/alpha.
+- Font.cpp:896–897 and 949–950: baseline y=(slantRefX-x)*slant+slantRefY.
+  This is a baseline slope in renderer coordinates, not a whole-sprite
+  rotation. Move the slant reference with the text; transform slope by
+  the ratio of vertical to horizontal coordinate scales (after verifying
+  original pixel aspect and source coordinate convention); account for
+  shadow, slope, glyph extents and language in overlap bounds.
+- Hud.cpp:1377–1420: centred heading banner at half height minus 18, scale
+  (1.8,1.8) or (1.6,1.8) French/German, centre width 590. Preserve
+  banner/reward text semantics, scale, wrapping and fade. Do not assume
+  mission reward is a separate draw call; it may be formatted in one
+  localized string. Expose as one coherent banner unless safely separable.
+- Hud.cpp:1207–1253 has centred lower message/subtitle paths, while
+  1547–1627 has distinct big-message / odd-job result styles. Trace actual
+  script message style for New Record Set!! before assigning a retail
+  slot; screenshot alone cannot distinguish a shared lower-message path
+  from a special record renderer. Expose independent result positioning
+  where distinguishable without changing localization, message priority
+  or script state.
+- Hud.cpp:1634–1676 has separate mission-title FONT_BANK path, right 20,
+  bottom 140, language-dependent scale; not automatically slanted like
+  zone/vehicle text.
+
+All Elements is the default gameplay HUD preview, including permanent
+stats, radar, vehicle name, district name, mission title, mission passed,
+record/result note, script timers/counters, help, subtitles, radio,
+aiming and other transient 2D elements where applicable. Use representative
+values and frozen preview animation/fade without mutating gameplay/script
+state. Support normal gameplay preview and selected-element isolation
+for overlaps. Incompatible full-screen states (scopes, fades, FMV,
+frontend) have dedicated previews. Preserve gameplay visibility rules
+and render order when leaving preview. Keep overlap warnings advisory,
+distinguish intentional/mutually exclusive collisions, and keep the
+editor's own navigation/recovery accessible.
+
+Remaining gate: obtain/inspect original Rev0 font and HUD dictionaries,
+verify Xbox glyph tables, slant math, scaling, localization and draw
+callers before installing hooks. This follow-up is reference research
+and specification only; no new XBE modification or runtime test.
