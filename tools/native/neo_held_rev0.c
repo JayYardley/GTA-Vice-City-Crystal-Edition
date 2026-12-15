@@ -1,7 +1,7 @@
 #include "neo_held_rev0.h"
 
 enum { UP=1, DOWN=2, LEFT=4, RIGHT=8, SELECT=16, BACK=32,
-       X=64, LTRIGGER=128, RTRIGGER=256, ALL=511 };
+       X=64, LTRIGGER=128, RTRIGGER=256, MENU_TOGGLE=512, ALL=1023 };
 
 int ce_neo_held_from_pad(const volatile short *current, int deadzone,
                          int fresh, unsigned *mask)
@@ -12,8 +12,8 @@ int ce_neo_held_from_pad(const volatile short *current, int deadzone,
     *mask=ALL;
     if(!fresh || !current || deadzone<0 || deadzone>32767)return 0;
     x=current[0]; y=current[1];
-    /* Conservative barrier: include all nine buttons even if the current
-     * Neo branch suppresses one, and do not apply repeat or edge logic. */
+    /* Conservative barrier: include all nine Neo buttons and the separate
+     * menu toggle, and do not apply repeat or edge logic. */
     if(current[8] || y < -deadzone)v|=UP;
     if(current[9] || y > deadzone)v|=DOWN;
     if(current[10] || x < -deadzone)v|=LEFT;
@@ -23,6 +23,7 @@ int ce_neo_held_from_pad(const volatile short *current, int deadzone,
     if(current[16])v|=X;
     if(current[4])v|=LTRIGGER;
     if(current[6])v|=RTRIGGER;
+    if(current[14])v|=MENU_TOGGLE;
     *mask=v;
     return 1;
 }
