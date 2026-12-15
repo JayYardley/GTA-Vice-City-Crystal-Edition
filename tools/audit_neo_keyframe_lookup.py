@@ -33,6 +33,11 @@ official symbols. This is not a live highlight proof or an installed hook.
    Do not call unchecked native helpers on untrusted indices. Preserve
    retail focus until live pre-dispatch and pre-draw samples agree.
 
+Follow-up: the scene pointer list and animation-state mapping,
+button-descriptor distinction and matrix publication are traced in
+docs/neo-display-object-mapping.md. Region and call guards for those
+paths are included below.
+
 No changes to XBE, assets, INI, EEPROM or saves; no runtime sampling,
 hardware/emulator test or RAM/FPS measurement. Genuine HUD assets
 (issue #1) and safe sixth-row placement remain outstanding.
@@ -48,6 +53,18 @@ import zlib
 from pathlib import Path
 
 REGIONS = (
+    (0x1B2130, 0xA0, 0x16CAC694),
+    (0x1B28E0, 0xB0, 0x682F3380),
+    (0x1AA080, 0x50, 0x54A24679),
+    (0x1AFC20, 0xA0, 0xFFAAF446),
+    (0x1AFA20, 0x110, 0xBEFEEFD7),
+    (0x1B2D60, 0x360, 0x777AF21A),
+    (0x1B33E0, 0x120, 0x745E5C27),
+    (0x1A9850, 0x20, 0x9F548B4A),
+    (0x1B2200, 0x330, 0x2C785AE8),
+    (0x1B2530, 0x1A, 0x7F2C8073),
+    (0x1B2760, 0xED, 0x6BDDBA2F),
+    (0x1DC810, 0xB0, 0xD4CF00D5),
     (0x1B01C0, 0x120, 0x9ABA6EB9),
     (0x1AFA90, 0xC0, 0x52045444),
     (0x1B30E0, 0x160, 0x53004DFF),
@@ -59,6 +76,16 @@ REGIONS = (
     (0x1B26C0, 0xA0, 0x2B6E6F50),
 )
 CALLS = (
+    (0x1AFC49, 0x1B2150),
+    (0x1B215D, 0x1DC6B0),
+    (0x1B2177, 0x1AA080),
+    (0x1B2184, 0x1B28E0),
+    (0x1B28E7, 0x1DC6B0),
+    (0x1B30D2, 0x1B2D60),
+    (0x1B3416, 0x1A9850),
+    (0x1B27D7, 0x1B2530),
+    (0x1B27EC, 0x1DC810),
+    (0x1B2823, 0x1B2290),
     (0x1AFB1B, 0x1B01D0),
     (0x1AFB24, 0x1B0240),
     (0x1B021A, 0x1B30E0),
