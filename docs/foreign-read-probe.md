@@ -92,3 +92,45 @@ allocation, all 31 original section digests and all 32 output section
 digests. Reference output: 3,072,000 bytes, CRC32 **4D51141E**.
 The reference reconstruction is not a run of the Python builder or a
 runtime test. Neither retail source was modified.
+
+
+### Native validation and load qualification
+
+A fresh disassembly of the clean Rev0 XBE establishes additional constraints
+for a future load-only redirect. The original validator at 00130EBA clears
+the signature scratch at 003CFF2C..003CFF3F and checksum at 003C6F58,
+starts XCalculateSignatureBegin with flags zero at 00130EE6, and stores
+its handle at 003CFF28. It uses a shared block buffer at 003614F8 and
+updates the native signature with each four-byte length and padded payload
+(00130FCC / 00130FE4). The final trailer is read at 00131054 / 0013105F;
+00131096 attempts a one-byte read and requires failure, then 001310A6
+compares the checksum and 001310B5 compares all 20 signature bytes.
+Only success publishes the first-block value to 003CFF48 at 001310BC.
+The native validator is therefore not a side-effect-free discovery API.
+
+The actual load routine begins at 001310C5, retrieves the selected logical
+name from 003C6538, opens it again at 001310E2, and immediately begins
+game-state restoration after its initial 0x3E7-byte read. Any foreign
+physical path selection must survive both opens; do not infer the chosen
+physical directory from the logical name alone. Do not invoke this path
+from enumeration. A later redirect must be scoped to explicit selection
+and must not change the shared U: pointer or writer/delete paths.
+
+A host-only qualification tool, tools/qualify_foreign_save.py, classifies
+candidate files using full bounded container inspection, additive checksum,
+signature matching, SCR header, and observed Rev0 block layout. It can
+inspect the supplied foreign archive or a standalone Data.b:
+
+    python3 tools/qualify_foreign_save.py --self-test
+    python3 tools/qualify_foreign_save.py
+    python3 tools/qualify_foreign_save.py --file /path/to/Data.b
+
+Ten synthetic cases passed locally against an extracted copy of the
+repository audit helper's parsing and signing functions. The committed
+classifier blob matches the tested file. The real-archive run has not
+been executed in this pass. The fixed block-length checks are conservative
+fixture-derived gates, not proof of every valid retail save layout.
+The guessed Rev1 +8 main-header displacement is recorded only as a
+hypothesis; all Rev1-layout saves remain on hold. Every result explicitly
+denies load/write authorization. No changes to the installed XBE, source
+files, slot arrays, signature verification or runtime behavior.
