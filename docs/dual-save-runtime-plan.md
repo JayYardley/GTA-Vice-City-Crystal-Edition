@@ -96,3 +96,85 @@ synthetic inputs. Rev1 metadata offsets are predictions pending a genuine
 fixture. The two hacked Rev1-directory fixtures are Rev0-format,
 Rev0-signed. No runtime support is claimed, and no disc files or saves
 are modified by this stage.
+
+
+## Certificate experiment and restricted native mount shim (2026-12-15)
+
+Both original binary CRCs were independently rechecked: Rev0 83A9CDC8,
+Rev1 72FFA66D. Both certificates are at file offset 0x184, size 0x1EC;
+all sixteen alternate IDs are zero, but all sixteen alternate key slots
+contain nonzero data. The two primary certificate signature keys differ.
+Do not treat the key area as zero padding.
+
+tools/patch_alt_title.py generates an independent certificate-only XBE
+from the two original inputs. It requires both clean CRCs and validates
+certificate bounds, title IDs, versions, changed-byte count and output CRC.
+By default it writes 73 00 54 54 at 0x1E0 and copies the raw 16-byte Rev1
+certificate primary key from 0x244 to Rev0 0x254. All other bytes remain
+unchanged, including the Rev0 primary signing key and remaining alternate
+slots. No original is overwritten. No key bytes are logged or hardcoded.
+
+    python tools/patch_alt_title.py --self-test
+    python tools/patch_alt_title.py --output crystal-cert-only.xbe
+    python tools/patch_alt_title.py --id-only --output crystal-id-only.xbe
+
+Expected CRC32: 1090F458 for the ID+key experiment (19 changed bytes),
+82CF4D3F for ID-only (3 changed bytes). The synthetic Python tests passed;
+the real-source fingerprints were independently calculated from repository
+bytes. The certificate edit invalidates the original RSA header signature,
+so the generated XBE is for modded BIOS use. It does not change section
+contents or section digests and does not mount anything by itself.
+
+### Mount dependency resolution
+
+The earlier assumption that the full Rev1 mount routine must be transplanted
+is superseded by the discovery of the shared native directory-link helper.
+Rev0 already has all six direct kernel imports used by the Rev1 mount/unmount
+path. The table below lists verified addresses in both original binaries.
+
+| Dependency | Rev0 VA | Rev1 VA |
+|---|---:|---:|
+| Native 6-argument directory-to-link helper | 0019541A | 00195881 |
+| Formatting helper | 00198FC6 | 00199B56 |
+| NtOpenSymbolicLinkObject (203) thunk | 0028E0AC | 0028E530 |
+| NtClose (187) thunk | 0028DF6C | 0028E40C |
+| IoDeleteSymbolicLink (69) thunk | 0028E0B0 | 0028E534 |
+| IoCreateSymbolicLink (67) thunk | 0028E0A4 | 0028E528 |
+| RtlNtStatusToDosError (301) thunk | 0028E038 | 0028E4E4 |
+| XboxAlternateSignatureKeys (326) thunk | 0028E0B8 | 0028E560 |
+| UDATA ANSI_STRING descriptor | 002B9468 | 002B99D0 |
+| X: ANSI_STRING descriptor | 002B9060 | 002B9620 |
+
+Both directory helpers have an 0x334-byte body and RET 18h; inspection
+shows matching control flow and stack layout with relocated addresses.
+The Rev1 UDATA branch calls it with (X: descriptor, UDATA descriptor,
+eight-digit title string, 0, 0, 0). The child is opened with FILE_OPEN
+when the fourth argument is zero; the UDATA parent uses FILE_OPEN_IF
+and is already present during normal game execution. The helper does not
+create a missing Rev1 child directory in this mode.
+
+tools/native/alt_mount_rev0.S is a new narrowly scoped implementation
+using that same six-argument helper, rather than copying all of Rev1's
+mount routine, which also handles TDATA and other disk letters. It requires
+the patched certificate, refuses a preexisting X: symbolic link, only
+proceeds after STATUS_OBJECT_NAME_NOT_FOUND, and records ownership only
+after successful mount. Unmount only accepts that caller-owned token;
+failure retains the token. Caller must serialize, keep the token alive,
+close all handles before unmount and ensure foreign I/O is read-only.
+This does not make the filesystem mount itself read-only. The check and
+link creation are separate operations; no concurrency guarantee beyond
+serialized game callers is claimed.
+
+Assembly and link check passed with GNU as/ld in 32-bit mode. At a
+hypothetical test placement 0x610000 the mount entry is 0x610000 and
+unmount entry 0x6100F0; code size 0x129. This is a link-test address,
+NOT a reserved XBE location. No XBE section has been expanded or hooked.
+Before live installation: allocate an audited executable range, confirm
+thunk and descriptor values in the exact base, exercise mount/unmount in
+a diagnostic harness, then hook load-only enumeration/validation/read.
+Genuine Rev1 SCM state conversion remains a separate unresolved gate.
+
+References:
+- https://github.com/XboxDev/xbedump/blob/master/xbestructure.h
+- https://github.com/Cxbx-Reloaded/Cxbx-Reloaded/blob/master/src/core/kernel/init/CxbxKrnl.cpp
+- https://xboxdevwiki.net/Kernel
