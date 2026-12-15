@@ -196,7 +196,8 @@ def capture(frame, index, raster):
     require(reg('edi') == MAIN and u(outer_sp) == snap['resource'],
             'Draw is not the qualified main resource')
     result = dict(schema=1, original_crc32='83A9CDC8', owner=snap,
-                  raster=raster, menu_dimensions=[u(0x2C0908),u(0x2C090C)],
+                  raster=raster, debugger_thread=thread,
+                  menu_dimensions=[u(0x2C0908),u(0x2C090C)],
                   samples=[], status='candidate-only')
     child = snap['child']
     pc = run_to({CHILD:'*(unsigned int*)$esp == %#x' % child,
@@ -270,4 +271,62 @@ class Capture(gdb.Command):
         gdb.write('Saved candidate capture; guest remains stopped: '+str(output)+'\n')
 
 
+PAGE_CANDIDATES = (7, 8, *range(300, 305), *range(307, 312), 0, 1, 4, 5)
+
+
+def capture_page(frame, raster, indices, capture_one):
+    """Repeated draws, not a single frame or a visibility qualification."""
+    indices = tuple(indices)
+    require(40 <= frame <= 44 and len(raster) == 2
+            and all(0 < n <= 4096 for n in raster), 'Invalid frame or raster')
+    require(0 < len(indices) <= 32 and len(set(indices)) == len(indices)
+            and all(type(i) is int and 0 <= i < 4096 for i in indices),
+            'Invalid or duplicate child indices')
+    common = None
+    reports = []
+    for index in indices:
+        report = capture_one(frame, index, raster)
+        owner = report['owner']
+        require(report['schema'] == 1 and report['original_crc32'] == '83A9CDC8'
+                and report['raster'] == raster
+                and owner['frame'] == frame and owner['index'] == index,
+                'Unexpected capture identity at child %d' % index)
+        key = dict(owner={k: v for k, v in owner.items() if k not in ('child', 'index')},
+                   child_base=owner['child']-index*0x110,
+                   debugger_thread=report['debugger_thread'],
+                   menu_dimensions=report['menu_dimensions'])
+        require(common is None or key == common,
+                'Display snapshot changed at child %d; batch rejected' % index)
+        common = key
+        reports.append(report)
+    return dict(schema=1, kind='display-page-repeated-draws',
+                original_crc32='83A9CDC8', raster=raster, frame=frame,
+                status='candidate-only', indices=indices, common=common,
+                captures=reports)
+
+
+class PageCapture(gdb.Command):
+    def __init__(self):
+        super().__init__('ce-neo-capture-page', gdb.COMMAND_USER)
+
+    def invoke(self, argument, from_tty):
+        self.dont_repeat()
+        args = gdb.string_to_argv(argument)
+        require(len(args) in (5, 6),
+                'Usage: ce-neo-capture-page FRAME WIDTH HEIGHT ORIGINAL_XBE NEW_JSON [INDEX,INDEX,...]')
+        frame,w,h = map(int,args[:3])
+        indices = tuple(map(int,args[5].split(','))) if len(args) == 6 else PAGE_CANDIDATES
+        original = Path(args[3]).read_bytes()
+        require(len(original)==3067904 and zlib.crc32(original)==0x83A9CDC8,
+                'Original Rev0 identity mismatch')
+        output = Path(args[4])
+        require(not output.exists(), 'Refusing to overwrite capture')
+        report = capture_page(frame,(w,h),indices,capture)
+        with output.open('x',encoding='utf-8') as f:
+            json.dump(report,f,indent=2,allow_nan=False)
+            f.write('\n')
+        gdb.write('Saved repeated-draw candidate page; guest remains stopped: '+str(output)+'\n')
+
+
 Capture()
+PageCapture()

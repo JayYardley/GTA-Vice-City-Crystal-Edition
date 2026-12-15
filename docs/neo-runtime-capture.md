@@ -68,3 +68,40 @@ screenshots in SD and 720p. Qualify native selection identity and
 remaining occupied rows before installing the Crystal Config entry
 render/input bridge. Keep all original assets, saves and EEPROM intact;
 the genuine HUD asset request in issue #1 remains outstanding.
+
+## Batch capture of candidate page objects
+
+The same debugger script now also registers ce-neo-capture-page:
+
+    ce-neo-capture-page 44 640 480 source/Rev0/34903733.xbe hud-page.json
+
+This invokes the existing single-child capture 16 times, in order:
+7,8,300..304,307..311,0,1,4,5. To capture only the moving pair, append
+the optional comma-separated list:
+
+    ce-neo-capture-page 44 640 480 source/Rev0/34903733.xbe hud-pair.json 7,8
+
+Repeat once for each selection frame (40 through 44) and each actual
+raster under investigation. These are repeated draws of one settled
+selection, **not a simultaneous frame capture**. The command rejects a
+changed owner/resource/scene/key table, root flags/time, child storage
+base, debugger thread or menu dimensions; it preserves individual
+unsupported, no-draw and projection-error reports. A changing animation
+time can legitimately reject the batch: use the original individual
+command if necessary. The output is created exclusively only after all
+requested captures finish; a failure stops immediately without a
+completed batch report. No new breakpoint sites, more than four
+simultaneous breakpoints, guest writes or automatic final resume.
+These indices are candidates, not a list of verified visible rows.
+
+Host fixture:
+
+    python tools/test_neo_capture_page.py
+
+Four host test cases passed with the exact new batching helper in an
+isolated shim: three raster sizes, invalid inputs, changed identity and
+early capture failure. The committed fixture imports the full script
+with a mock GDB command class; its full-script invocation and the live
+debugger path remain untested. This reduces manual capture invocations,
+but does not establish screen geometry, native input ownership or a
+playable Crystal Config entry. No retail XBE or game data changed.
