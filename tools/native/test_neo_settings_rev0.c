@@ -3,7 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 static unsigned addresses[]={0x5a4b68,0x5a4b6c,0x5a4bb4,0x5a5218,0x5a521c,
-                            0x2c0908,0x2c090c,0x5a5218,0x5a521c,0x5a4b6c,0x5a4bb4};
+                            0x2c090c,0x2c0908,0x5a5218,0x5a521c,0x5a4b6c,0x5a4bb4};
 static unsigned values[]={0x2b2690,0x1234,1,6,6,1280,720,6,6,0x1234,1};
 static unsigned cursor,fail_at,change_at;
 static int read32(void *ctx,unsigned a,unsigned *v)
