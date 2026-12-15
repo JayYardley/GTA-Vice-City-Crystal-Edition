@@ -152,6 +152,98 @@ third-party packages without permission.
    compatible mods targeting a single file. Initial policy is whole-file
    replacement, not implicit text/SCM merging.
 
+## Mandatory independent save environments
+
+User requirement (2026-12-15): enabling mods must never expose or overwrite
+the vanilla game's save slots. Every distinct enabled mod configuration
+has its own persistent, initially empty eight-slot save bank. Isolation
+is the default for all enabled mods, even cosmetic-only mods. It is
+independent of the existing semantic save compatibility work.
+
+Examples (logical banks, not physical path assertions):
+- No enabled mods: existing Rev0 vanilla bank, plus the existing
+  load-only Rev1 discovery/import policy.
+- SuperAwesomeMod: its own eight slots.
+- Mod2: its own eight slots.
+- SuperAwesomeMod + Mod2: a separate eight-slot bank. A different
+  precedence order is also a separate configuration by default.
+
+Returning to an identical configuration restores its previous bank.
+Installing a disabled mod does not change the active bank. Determine
+the bank once at launch, after finalizing the mod order and resource
+catalog but before opening any save menu or restoring gameplay state.
+Pin both the bank and resource catalog until a full game restart;
+no hot switching or background writes across environments.
+
+Proposed identity scheme: deterministic, versioned encoding of the ordered
+enabled mod IDs (initially FATX-case-normalized folder identifiers; reserve
+an optional persistent ID mechanism for renames). Use a sufficiently large
+digest as a compact storage key, retain the complete canonical identity
+in a validated manifest, and reject mismatches/collisions rather than
+reusing a directory. Do not use a truncated hash as sole identity.
+Content revisions are tracked independently by the actual base and
+effective resource catalog fingerprints. A changed mod file must not
+silently authorize a previously saved state. Keep the previous bank and
+require qualified migration or a separate revision bank for incompatible
+or unknown state. Ordinary compatible updates should not force users
+to start over. No mod names alone establish compatibility.
+
+Keep the Rev0 title ID and primary save authentication. Do not allocate
+alternate title IDs per mod, spoof U: globally, or store saves alongside
+read-only mod resources in D:. Prefer a private subtree beneath the native
+title's writable storage (candidate U:\\CrystalProfiles\\<bank-id>\\),
+with a native slot-name-to-physical-path mapping inside each bank.
+This physical layout is provisional: verify FATX component limits, SDK
+save API root handling, dashboard visibility/backup behavior and whether
+unpatched Rev0/Rev1 enumerate only ordinary root-level save directories.
+If the nested UDATA design cannot safely support those operations, evaluate
+a dedicated title-private TDATA subtree and explicit backup/export
+instead. Do not ship a layout until legacy XBEs cannot inadvertently
+enumerate its modded saves as vanilla. Do not write to the foreign title.
+
+All slot operations must bind to the same pinned bank and trusted
+physical slot identity: enumerate/filter before the eight-slot limit,
+display metadata, check occupancy and free space, authenticate, load,
+create, overwrite, delete and close/commit. The default unmodded path
+must retain original saves and foreign read-only discovery. Modded
+banks must not enumerate vanilla/foreign saves, even if empty, missing,
+full, corrupt, or inaccessible. No failed mod selection, resolver error,
+missing manifest, or storage error can dispatch to a vanilla operation.
+Reject unsafe paths, malformed identities, unknown ownership and stale
+rows. On bank failure, disable saving/loading and report the failure;
+an explicitly chosen no-mod safe reboot is a separate launch.
+
+Keep the native save payload and authentication where feasible; store
+bank and content provenance transactionally with each save, bound to
+its authenticated digest. Preserve old files during failed migration,
+partial writes or recovery. If an existing installation has directly
+modified stock assets outside mods/, flag unknown base provenance and
+apply the existing compatibility checks rather than assuming it is
+identical to retail. Never automatically copy/import legacy saves into
+a mod bank. Optional future explicit import/export is copy-only, with
+compatibility checks, confirmation and a separate destination; no source
+overwrite or cross-bank deletion.
+
+The load/save menu should identify the active environment (Vanilla or
+the enabled mod names) while keeping the native eight-slot UI. No
+extra user configuration should be required to create a new empty
+bank or return to an existing one.
+
+Qualification additions:
+- Distinct no-mod, A, B, A+B and B+A sessions each show only their own
+  slots. Test identically numbered slots across banks, full banks,
+  disabled mods, folder renames, duplicate IDs and injected key collisions.
+- Save, load, overwrite and delete in each bank; reboot and restore each
+  independently. Compare every non-target bank byte-for-byte.
+- Mod update with compatible and incompatible SCM/catalog changes;
+  interrupted writes, corrupt/missing manifests, failed bank initialization,
+  stale selections, unavailable disk, and safe reboot.
+- Unpatched Rev0/Rev1 and dashboard must not mistake private modded
+  slots for native vanilla saves. Verify backup/restore and retention
+  behavior for the selected storage layout.
+- Keep the original eight-entry native arrays and validate all save
+  consumers. No live native isolation or on-console testing is claimed.
+
 ## Save compatibility and resource isolation
 
 Read this alongside docs/data-modification-save-compatibility.md.
