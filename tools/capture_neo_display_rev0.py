@@ -26,6 +26,10 @@ SCRATCH = 0x5AAA44
 SIGNATURES = {
     0x182F40: 'ff7704e8d8c90200',
     OUTER_END: '5656e889710100',
+    0x1A9EE0: '83ec2053558b6c242c',
+    0x1AA00A: '8bf08b85b40000008d3cc6',
+    0x1AA04A: '8b068d4c2410518d5424245250e844f7ffff',
+    0x1DC8C0: '8b4424048b480485c974038b00c333c0c3',
     CHILD: 'e844f7ffff83c60883c40c',
     0x1AC6B4: '8b0d44aa5a0051e8b07b0200',
     0x1ACA3F: '8b0d44aa5a0051e825780200',
@@ -182,7 +186,7 @@ def project(raw, data, raster):
                 viewport=viewport, candidate_bounds=envelope(raw['raw_bounds'],matrices,viewport,raster))
 
 
-def capture(frame, index, raster):
+def begin_capture():
     require(not any(bp.enabled for bp in (gdb.breakpoints() or ())),
             'Disable other breakpoints before capture')
     for va, signature in SIGNATURES.items():
@@ -192,22 +196,41 @@ def capture(frame, index, raster):
     run_to({OUTER: None})
     thread = gdb.selected_thread().ptid
     outer_sp = reg('esp')
-    snap = snapshot(frame,index)
-    require(reg('edi') == MAIN and u(outer_sp) == snap['resource'],
-            'Draw is not the qualified main resource')
+    return thread, outer_sp
+
+
+def direct_child_slot(snap, child_sp, at_entry=True):
+    # EBP is the parent scene, ESI the current 8-byte draw-list entry,
+    # EDI the one-past-end pointer. EAX carries the child only at entry.
+    scene, child, count = snap['scene'], snap['child'], snap['count']
+    require(reg('ebp') == scene and reg('esp') == child_sp,
+            'Not the qualified direct scene traversal')
+    base = slist(u(scene+0xB8), count, 8)
+    pos = reg('esi')
+    require(base <= pos < base+count*8 and (pos-base)%8 == 0
+            and reg('edi') == base+count*8
+            and u(pos) == u(child_sp) == child
+            and (not at_entry or reg('eax') == child),
+            'Draw-list slot mismatch')
+    return (pos-base)//8
+
+
+def new_report(snap, raster, thread):
     result = dict(schema=1, original_crc32='83A9CDC8', owner=snap,
                   raster=raster, debugger_thread=thread,
                   menu_dimensions=[u(0x2C0908),u(0x2C090C)],
                   samples=[], status='candidate-only')
-    child = snap['child']
-    pc = run_to({CHILD:'*(unsigned int*)$esp == %#x' % child,
-                 OUTER_END:'$esp == %#x' % outer_sp},thread)
-    if pc == OUTER_END:
-        result['status'] = 'child-not-dispatched'
-        return result
+    return result
+
+
+def capture_child(snap, raster, thread, outer_sp):
+    frame,index,child = snap['frame'],snap['index'],snap['child']
+    result = new_report(snap,raster,thread)
     child_sp = reg('esp')
     require(inside(child_sp,outer_sp) and u(child_sp) == child
             and snapshot(frame,index) == snap, 'Lost child scope')
+    slot = direct_child_slot(snap, child_sp)
+    result['draw_slot'] = slot
     result['type'] = u(child)
     result['flags'] = u(child+8)
     done = {CHILD_END:'$esp == %#x' % child_sp,
@@ -216,6 +239,8 @@ def capture(frame, index, raster):
         result['status'] = 'unsupported-type-hidden-or-cached'
         result['cache'] = u(child+0xB8) if result['type']==2 else None
         require(run_to(done,thread) == CHILD_END,'Unexpected outer return')
+        require(snapshot(frame,index) == snap and direct_child_slot(snap, child_sp, False) == slot,
+                'Owner or traversal changed at child return')
         return result
     pending = None
     for _ in range(128):
@@ -226,7 +251,8 @@ def capture(frame, index, raster):
             None if pending is not None else done[OUTER_END])
         pc = run_to(sites,thread)
         if pc == CHILD_END:
-            require(snapshot(frame,index) == snap, 'Owner or cursor changed')
+            require(snapshot(frame,index) == snap and direct_child_slot(snap, child_sp, False) == slot,
+                    'Owner or traversal changed at child return')
             if pending is not None:
                 pending[0]['projection_error'] = 'No matching post-FVF before child return'
             if not result['samples']:
@@ -246,6 +272,22 @@ def capture(frame, index, raster):
                 pending[0]['projection_error'] = str(error)
             pending = None
     raise ValueError('Capture event limit exceeded; no complete report')
+
+
+
+def capture(frame, index, raster):
+    thread,outer_sp = begin_capture()
+    snap = snapshot(frame,index)
+    require(reg('edi') == MAIN and u(outer_sp) == snap['resource'],
+            'Draw is not the qualified main resource')
+    child = snap['child']
+    pc = run_to({CHILD:'$ebp == %#x && *(unsigned int*)$esp == %#x' % (snap['scene'],child),
+                 OUTER_END:'$esp == %#x' % outer_sp},thread)
+    if pc == OUTER_END:
+        result = new_report(snap,raster,thread)
+        result['status'] = 'child-not-dispatched'
+        return result
+    return capture_child(snap,raster,thread,outer_sp)
 
 
 class Capture(gdb.Command):
@@ -328,5 +370,79 @@ class PageCapture(gdb.Command):
         gdb.write('Saved repeated-draw candidate page; guest remains stopped: '+str(output)+'\n')
 
 
+def capture_frame(frame, raster, indices):
+    """Observe requested direct child dispatches within one outer draw."""
+    indices = tuple(indices)
+    require(40 <= frame <= 44 and len(raster) == 2
+            and all(0 < n <= 4096 for n in raster), 'Invalid frame or raster')
+    require(0 < len(indices) <= 32 and len(set(indices)) == len(indices)
+            and all(type(i) is int and 0 <= i < 4096 for i in indices),
+            'Invalid or duplicate child indices')
+    thread,outer_sp = begin_capture()
+    snaps = [snapshot(frame,i) for i in indices]
+    first = snaps[0]
+    common = {k:v for k,v in first.items() if k not in ('child','index')}
+    base = first['child']-first['index']*0x110
+    require(reg('edi') == MAIN and u(outer_sp) == first['resource'],
+            'Draw is not the qualified main resource')
+    require(all({k:v for k,v in snap.items() if k not in ('child','index')} == common
+                and snap['child'] == base+snap['index']*0x110 for snap in snaps),
+            'Inconsistent initial child mapping')
+    by_child = {snap['child']:snap for snap in snaps}
+    dimensions = [u(0x2C0908),u(0x2C090C)]
+    condition = '$ebp == %#x && (' % first['scene'] + ' || '.join(
+        '*(unsigned int*)$esp == %#x' % child for child in by_child) + ')'
+    captures = []
+    seen = set()
+    slot = -1
+    for _ in range(65):
+        pc = run_to({CHILD:condition, OUTER_END:'$esp == %#x' % outer_sp},thread)
+        if pc == OUTER_END:
+            require(all(snapshot(frame,i) == snap for i,snap in zip(indices,snaps))
+                    and [u(0x2C0908),u(0x2C090C)] == dimensions,
+                    'Display identity changed before outer return')
+            return dict(schema=1,kind='display-page-single-outer-draw',
+                        original_crc32='83A9CDC8',raster=raster,frame=frame,
+                        status='candidate-only',indices=indices,common=common,
+                        debugger_thread=thread,menu_dimensions=dimensions,
+                        captures=captures,not_dispatched=[i for i in indices if i not in seen])
+        require(len(captures) < 64, 'Direct dispatch limit exceeded')
+        child = u(reg('esp'))
+        require(child in by_child, 'Unexpected selected child')
+        snap = by_child[child]
+        report = capture_child(snap,raster,thread,outer_sp)
+        require(report['draw_slot'] > slot and report['owner'] == snap
+                and report['menu_dimensions'] == dimensions,
+                'Out-of-order traversal or changed owner')
+        slot = report['draw_slot']
+        seen.add(snap['index'])
+        captures.append(report)
+    raise ValueError('Outer draw did not finish')
+
+
+class FrameCapture(gdb.Command):
+    def __init__(self):
+        super().__init__('ce-neo-capture-frame', gdb.COMMAND_USER)
+
+    def invoke(self, argument, from_tty):
+        self.dont_repeat()
+        args = gdb.string_to_argv(argument)
+        require(len(args) in (5,6),
+                'Usage: ce-neo-capture-frame FRAME WIDTH HEIGHT ORIGINAL_XBE NEW_JSON [INDEX,INDEX,...]')
+        frame,w,h = map(int,args[:3])
+        indices = tuple(map(int,args[5].split(','))) if len(args)==6 else PAGE_CANDIDATES
+        original = Path(args[3]).read_bytes()
+        require(len(original)==3067904 and zlib.crc32(original)==0x83A9CDC8,
+                'Original Rev0 identity mismatch')
+        output = Path(args[4])
+        require(not output.exists(), 'Refusing to overwrite capture')
+        report = capture_frame(frame,(w,h),indices)
+        with output.open('x',encoding='utf-8') as f:
+            json.dump(report,f,indent=2,allow_nan=False)
+            f.write('\n')
+        gdb.write('Saved single-draw candidate page; guest remains stopped: '+str(output)+'\n')
+
+
 Capture()
 PageCapture()
+FrameCapture()

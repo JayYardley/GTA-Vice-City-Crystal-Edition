@@ -105,3 +105,36 @@ with a mock GDB command class; its full-script invocation and the live
 debugger path remain untested. This reduces manual capture invocations,
 but does not establish screen geometry, native input ownership or a
 playable Crystal Config entry. No retail XBE or game data changed.
+
+## Single outer draw capture and direct parent guard
+
+A stronger alternative to the repeated-draw command:
+
+    ce-neo-capture-frame 44 640 480 source/Rev0/34903733.xbe hud-frame.json
+
+Same optional comma-separated child list. All requested dispatches are
+observed within one outer resource draw, in retail traversal order;
+the command stops at its return. This is not a full GPU frame capture.
+Repeated dispatches at different draw-list slots are retained;
+not_dispatched means not encountered in this scoped traversal, not
+invisible. Maximum 64 selected dispatches and 128 events per child.
+Any inconsistent owner or traversal aborts without a completed report.
+
+The complete retail XBE was independently decoded again (3,067,904
+bytes, CRC32 83A9CDC8). All nine existing live signatures matched.
+The scene traversal prologue at 0x1A9EE0 loads the parent into EBP
+(8B 6C 24 2C); 0x1AA005 calls 0x1DC8C0, whose guarded code returns
+the list base for a nonempty list. At 0x1AA00A ESI receives EAX and
+0x1AA00C reads [EBP+0xB4]; 0x1AA012 computes EDI = ESI + count*8.
+0x1AA04A loads EAX from [ESI], 0x1AA056 pushes it, 0x1AA057 calls
+0x1A97A0 and 0x1AA05C advances ESI by 8 after return. New guards
+check EBP, the selected child pointer and draw-list slot at entry
+and return. The scene+0xB8 list header is required to match the
+expected count and 8-byte stride; if runtime disagrees, capture
+fails closed instead of guessing. These checks are not native
+focus ownership or a proof of complete visible geometry.
+
+No xemu/GDB installation was available in this container. The
+single-draw path has not run against a live guest. No XBE, INI,
+assets, EEPROM or saves changed. Before installing an entry,
+obtain the live captures and matching screenshots.
