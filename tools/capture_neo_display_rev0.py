@@ -446,3 +446,93 @@ class FrameCapture(gdb.Command):
 Capture()
 PageCapture()
 FrameCapture()
+
+# Physical Neo dispatcher, deliberately distinct from programmatic callers.
+NAV_DISPATCH = 0x1832E8
+NAV_RETURNS = {site+5: button for site, button in (
+    (0x1830FE,4),(0x18311D,1),(0x183131,5),(0x183145,2),
+    (0x183159,3),(0x1831F1,0),(0x18320B,1),(0x18321F,2),
+    (0x183233,3),(0x183247,4),(0x18325B,5),(0x183279,6),
+    (0x183292,7),(0x1832AB,8))}
+NAV_GUARDS = {
+    0x182E52: 'e8bb4800003930750e385e6074098bdee86902000033db385e4d5b74078b068bceff50145ec9c3',
+    NAV_DISPATCH: '558bec51518b480485c9741f8b4490108945f88b45088945fc8d45f85068b332180051e8d0c1020083c40cc9c20400',
+    0x1830D0: '5657e894b5ffff803800',
+}
+
+
+def navigation_target(frame, direction):
+    require(type(frame) is int and 40 <= frame <= 44
+            and direction in ('up','down'), 'Invalid Display transition')
+    return 40+(frame-40+(-1 if direction == 'up' else 1))%5
+
+
+def capture_navigation(frame, direction, raster):
+    """Observe one physical navigation dispatch and the next main draw.
+
+    Require the normal top-object poll caller, not the separate late poll.
+    No automatic input injection, guest writes or transition retries.
+    """
+    target = navigation_target(frame,direction)
+    require(len(raster)==2 and all(type(n) is int and 0<n<=4096 for n in raster),
+            'Invalid raster')
+    require(not any(bp.enabled for bp in (gdb.breakpoints() or ())),
+            'Disable other breakpoints before capture')
+    guards = dict(SIGNATURES)
+    guards.update(NAV_GUARDS)
+    for ret in NAV_RETURNS:
+        site = ret-5
+        guards[site] = (b'\xe8'+struct.pack('<i',NAV_DISPATCH-ret)).hex()
+    for va, signature in guards.items():
+        expected = bytes.fromhex(signature)
+        require(read(va,len(expected)) == expected, 'Live instruction mismatch at %#x' % va)
+    condition = '$eax == %#x' % MAIN
+    run_to({NAV_DISPATCH:condition})
+    thread = gdb.selected_thread().ptid
+    sp = reg('esp')
+    ret = u(sp)
+    button = 0 if direction=='up' else 1
+    require(reg('eax') == reg('ebx') == MAIN and ret in NAV_RETURNS
+            and NAV_RETURNS[ret] == reg('edx') == button and u(sp+4)==0x80
+            and u(sp+16)==0x182E67, 'Unexpected input or nonstandard physical poll caller')
+    before = snapshot(frame,7)
+    dimensions = [u(0x2C0908),u(0x2C090C)]
+    # Do not filter out further MAIN dispatcher calls by physical return
+    # address: extra programmatic events must also invalidate this trace.
+    pc = run_to({NAV_DISPATCH:condition,OUTER:'$edi == %#x' % MAIN},thread)
+    require(pc == OUTER, 'Additional main dispatch before draw; retry with one press')
+    after = snapshot(target,7)
+    identity = ('resource','root','keys','scene','child','count','index')
+    require(reg('edi') == MAIN and u(reg('esp')) == before['resource']
+            and all(before[k]==after[k] for k in identity)
+            and [u(0x2C0908),u(0x2C090C)]==dimensions,
+            'Owner or dimensions changed during transition')
+    return dict(schema=1,kind='display-native-navigation',status='candidate-only',
+                original_crc32='83A9CDC8',raster=raster,menu_dimensions=dimensions,
+                debugger_thread=thread,direction=direction,button=button,
+                physical_callsite=ret-5,poll_return=0x182E67,before=before,after=after)
+
+
+class NavigationCapture(gdb.Command):
+    def __init__(self):
+        super().__init__('ce-neo-capture-navigation',gdb.COMMAND_USER)
+
+    def invoke(self, argument, from_tty):
+        self.dont_repeat()
+        args = gdb.string_to_argv(argument)
+        require(len(args)==6,
+                'Usage: ce-neo-capture-navigation FRAME up|down WIDTH HEIGHT ORIGINAL_XBE NEW_JSON')
+        frame,w,h = int(args[0]),int(args[2]),int(args[3])
+        original = Path(args[4]).read_bytes()
+        require(len(original)==3067904 and zlib.crc32(original)==0x83A9CDC8,
+                'Original Rev0 identity mismatch')
+        output = Path(args[5])
+        require(not output.exists(),'Refusing to overwrite capture')
+        report = capture_navigation(frame,args[1],(w,h))
+        with output.open('x',encoding='utf-8') as f:
+            json.dump(report,f,indent=2,allow_nan=False)
+            f.write('\n')
+        gdb.write('Saved native navigation candidate; guest remains stopped: '+str(output)+'\n')
+
+
+NavigationCapture()
