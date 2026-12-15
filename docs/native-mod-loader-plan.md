@@ -1,0 +1,140 @@
+# Native resource mod loader and reVC references
+
+2026-12-15. Target: clean retail USA Rev0 (34903733.xbe, CRC32 83A9CDC8).
+This is a design and source-reference record, not a claim that a loader is
+already hooked into the retail executable.
+
+## Reference snapshots
+
+- https://github.com/AltronMaxX/reVC/tree/9d44b7a5004a66d07b3e4b998a745502d8b2186a
+  (miami; inspected 2026-12-15). Most directly relevant: docs/en/ModLoader.md,
+  src/extras/modloader.h, modloader.cpp, modloader_folder.cpp, modloader_reVC.h,
+  src/core/FileMgr.cpp, FileLoader.cpp, Streaming.cpp and CdStream_win.cpp.
+  Header exposes separate data-file, SCM, RenderWare, directory, streaming,
+  audio and special-model hooks. CdStreamAddImage redirects the image open
+  through ModLoader_GetCdStreamPath_Unsafe when MODLOADER is enabled.
+  Its documented desktop resource loader supports separate mod folders,
+  profiles, priorities and pending-restart mod selection. Loose model
+  replacements require streaming integration, not just a generic file open.
+- https://github.com/mrxenginner/reVC/tree/a26fff4af555a8a425ac9f17d1dd718d00d1f942
+  (miami; inspected 2026-12-15). src/core/FileMgr.cpp: myfopen (around
+  lines 213-245) and ResolveBundledGameFile (388-430) show a read-only
+  alternate asset lookup for macOS, including current-directory-relative
+  resolution. Useful as a conceptual reference, not an Xbox ABI.
+- Both: src/control/Script.cpp/.h and src/save/GenericGameStorage.cpp/.h
+  are candidates for understanding script state and save serialization;
+  src/core/FileLoader.cpp, Streaming.cpp, CdStream implementations,
+  and main.cpp for asset loading, lifecycle and streaming. The two forks
+  have different source revisions; do not assume identical code.
+- Reference source is for identifying behavior and candidate symbols.
+  Match signatures, calling conventions, memory layouts and branch behavior
+  against the retail XBE before injection. Do not copy desktop ABI, assume
+  PC file paths or import third-party binary plugins. Review applicable
+  source licenses before incorporating any third-party implementation.
+
+## New Rev0 save fixture status
+
+source/Rev0/UDATA/soljahrev0.zip, blob
+5f0f63f4806d08e6ae4aabf2cc8fdc1a48848921, 5121 bytes.
+User describes it as a genuine Rev0 save. The ZIP central directory lists
+only SaveImage.xbx (4096 bytes), TitleMeta.xbx (90 bytes), TitleImage.xbx
+(10240 bytes). No Data.b or gameplay slot is present. This is title metadata
+evidence only; obtain the actual 12-hex-character slot folder and Data.b.
+Do not claim native signature, checksum, mission or migration validation
+from these metadata files. Keep the original save untouched. The existing
+audit hardcodes the older archives; its new-fixture discovery must report
+missing gameplay payloads and distinguish genuine from hacked fixtures.
+
+## Proposed user-facing layout
+
+```text
+Vice City/
+  default.xbe
+  data/                     # unchanged original game data
+  models/
+  txd/
+  text/
+  modloader/
+    mods.ini
+    Handling/
+      data/handling.cfg
+    NewSky/
+      data/timecyc.dat
+    NewHUD/
+      txd/hud.txd
+    Story/
+      data/main.scm
+```
+
+Names are illustrative; actual paths must match the retail installation.
+Use one folder per mod, relative game paths, explicit order and enable state.
+Proposed configuration: [Mods] Enabled=1; [Order] entries assigned increasing
+priority, with higher priority winning a conflict. Exact syntax and UI
+remain to be finalized. Empty/missing modloader folder must retain original
+behavior. A missing override falls back to the original file; an existing
+override that cannot be opened/validated is an error, not silent fallback.
+Changes apply on restart, not while asynchronous streams or a save are active.
+The original game assets are never overwritten or renamed by this loader.
+
+## Native integration sequence
+
+1. Reverse engineer Rev0 CFileMgr-like open, load, set/change-dir and read
+   paths. Verify the actual retail file API, register arguments, return
+   conventions and directory semantics. Audit separate RenderWare opens,
+   audio/text/video and streaming image opens. Log observed read callers
+   in a diagnostic build before choosing production hook sites.
+2. Implement a bounded native resolver in new XBE code/data space. Accept
+   game-resource read paths only; case-fold consistently with FATX, normalize
+   separators, require containment under the game root, reject traversal,
+   malformed components, device/volume escape and overlength paths.
+   Exclude writes, UDATA/TDATA, title signatures, save/authentication calls,
+   caches, config writes, device paths and other non-asset files. Preserve
+   the retail fallback and error behavior. No global kernel file-open hook.
+3. Build a compact index once at boot, with explicit caps on active mods,
+   paths, memory and lengths. Use only FATX-compatible components. Resolve
+   precedence deterministically; record conflicts and exact active file
+   identities. Avoid directory scans per open, per-stream request or frame.
+   Initially support full-file replacements for verified loose resource
+   paths (e.g. handling, timecycle, text, texture and data files).
+4. Qualify whole IMG/DIR pairs as coherent units; do not independently mix
+   an image with a directory from another source. Then investigate per-entry
+   DFF/TXD/other streaming overrides with retail sector offsets, alignment,
+   directory/model identity, handle lifetime and asynchronous completion.
+   Verify actual Xbox asset format; PC versions may be incompatible.
+   Do not require repacking original archives for supported loose assets.
+5. Add mod selection UI and persistent enable/order settings only after
+   the resolver is stable. Restart required; safe boot with mods disabled;
+   show which mod wins conflicts. No arbitrary ASI/DLL execution.
+6. Optional later support for field-level data merges and multiple
+   compatible mods targeting a single file. Initial policy is whole-file
+   replacement, not implicit text/SCM merging.
+
+## Save compatibility and resource isolation
+
+Read this alongside docs/data-modification-save-compatibility.md.
+Mod loader and save compatibility are separate but use the same effective
+asset catalog. Save provenance must reflect the actual files opened, including
+override priority and content, not merely mod folder names. Classify verified
+cosmetic changes independently of serialized dependencies; handling and other
+data changes require field-specific analysis. SCM, IDE/IPL, model IDs and
+world state require semantic compatibility/migration before a changed save
+is applied. Keep native authentication and validation, never rewrite a source
+save on failed migration, and preserve the user's original progress.
+An arbitrary incompatible mission script or removed entity cannot be made
+universally loadable by path redirection. Preserve old saves even when their
+current mod set cannot restore all state. Do not silently accept or erase
+incompatible progress; a later recovery policy must be explicit and qualified.
+
+## Qualification gates
+
+- Stock boot/load/save/reload with no mods and with loader disabled.
+- One loose override, multiple independent mods, duplicate paths with known
+  priority, mixed case, missing override, malformed config and over-limit
+  paths, invalid replacement, traversal attempts, and safe boot.
+- Verify original data and save files unchanged by activation/deactivation.
+- Confirm save and config writes bypass the resolver; authenticate legacy
+  saves and test compatible cosmetic/tuning changes and incompatible SCM.
+- Verify paired archive selection, streamed overrides and asynchronous
+  handles before enabling streamed assets. Cold boot and repeated restarts.
+- Measure peak memory, startup time, gameplay FPS and streaming latency on
+  a stock 64 MB retail Xbox. No claimed native compatibility until tested.
