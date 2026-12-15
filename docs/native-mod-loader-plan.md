@@ -45,36 +45,79 @@ from these metadata files. Keep the original save untouched. The existing
 audit hardcodes the older archives; its new-fixture discovery must report
 missing gameplay payloads and distinguish genuine from hacked fixtures.
 
-## Proposed user-facing layout
+## Required user-facing layout
 
 ```text
-Vice City/
+ViceCity/
   default.xbe
-  data/                     # unchanged original game data
+  data/
+    handling.cfg
   models/
-  txd/
-  text/
-  modloader/
+  mods/
     mods.ini
-    Handling/
-      data/handling.cfg
-    NewSky/
-      data/timecyc.dat
-    NewHUD/
-      txd/hud.txd
-    Story/
-      data/main.scm
+    SuperAwesomeMod/
+      data/
+        handling.cfg
+    Mod2/
+      models/
+        hud.txd
+    Mod3/
+      data/
+        main.scm
 ```
 
-Names are illustrative; actual paths must match the retail installation.
-Use one folder per mod, relative game paths, explicit order and enable state.
-Proposed configuration: [Mods] Enabled=1; [Order] entries assigned increasing
-priority, with higher priority winning a conflict. Exact syntax and UI
-remain to be finalized. Empty/missing modloader folder must retain original
-behavior. A missing override falls back to the original file; an existing
-override that cannot be opened/validated is an error, not silent fallback.
-Changes apply on restart, not while asynchronous streams or a save are active.
-The original game assets are never overwritten or renamed by this loader.
+The runtime directory is **mods**, not modloader. Every immediate child
+folder is a separate mod. Paths inside it mirror the retail game root
+exactly, including subdirectories. For example, a request for
+`data/handling.cfg` may resolve to
+`mods/SuperAwesomeMod/data/handling.cfg`. The mod root is not a recursive
+basename search: do not substitute a root-level handling.cfg for a request
+for data/handling.cfg. Actual asset paths must be verified against the
+retail installation; illustrative HUD paths are not a retail file audit.
+Existing packages that mirror the game root should need no reorganization
+other than extracting into a named mod folder.
+
+Use explicit order and enable state. Proposed configuration: [Mods]
+Enabled=1; [Order] entries assigned increasing priority, with higher
+priority winning a conflict. Exact syntax and UI remain to be finalized.
+Empty/missing mods folder must retain original behavior. A missing override
+falls back to the original file; an existing override that cannot be
+opened/validated is an error, not silent fallback. Changes apply on restart,
+not while asynchronous streams or a save are active. The original game
+assets are never overwritten or renamed by this loader.
+
+Do not confuse filesystem paths with entries inside IMG archives. Full
+IMG/DIR replacements must be resolved as a coherent pair from the same mod
+(or the original game), not independently. Per-entry streaming overrides
+are a separate feature requiring verified archive and streaming semantics.
+Do not infer arbitrary filename-based aliases or merge unrelated files.
+Executable binaries, save slots and writes are outside resource override
+scope.
+
+## Real original-Xbox mod-pack qualification candidates
+
+- JohnnyBaboon's The Rad Mod: original Xbox resource-mod compilation
+  including animations, HUD, particles, roads and timecycle.
+  Installation walkthrough:
+  https://www.youtube.com/watch?v=ikMfMAYl2vM
+  Original forum thread:
+  https://www.ogxbox.com/forums/index.php?/topic/2136-the-rad-mod-for-xbox-grand-theft-auto-vice-city/
+- Vice City Mod Pack (Xbox files), ModDB:
+  https://www.moddb.com/mods/grand-theft-auto-vice-city-mod-pack/downloads/vice-city-mod-pack-mod-pack-xbox-files
+  XBOX_1.0.1.7z, advertised 691252 bytes, MD5
+  20672316a462faae77f74a495da2a5b7. Described as including outfit, police,
+  script changes and a bonus save. The save is a separate validation
+  fixture, not an asset override.
+
+Both target the original Xbox. Neither archive's actual internal tree
+has yet been inspected; the download endpoints are not available through
+the browser retrieval tools. Request user-uploaded original archives.
+After acquisition, inventory paths and hashes against clean Rev0/Rev1
+retail trees, identify wrapper folders, loose replacements, paired
+archives, internal archive entries, executable patches and save data.
+Document which entries can be used as-is with exact path overrides and
+which require a separate feature or adaptation. Do not distribute these
+third-party packages without permission.
 
 ## Native integration sequence
 
