@@ -1,4 +1,4 @@
-# GTA: Vice City | Crystal Edition
+# GTA: Vice City | ``Crystal Edition``
 
 *The original Vice City, refined for the original Xbox.*
 
