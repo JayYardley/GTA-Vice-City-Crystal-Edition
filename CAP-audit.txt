@@ -1,0 +1,26 @@
+Crystal Edition P38 | Rev0 Final CAP audit and hardware checks
+
+No CAP or cache settings are needed. Leave D:\GTA_VC.CAP.Final and its .temp file alone if installed. Do not copy them from another installation if absent. Both are excluded from the generated inventory. Legacy [Cache] settings cannot enable CAP, Z:\main.scm or Z:\city.wav. A directory scan can still see the filenames.
+
+Scope
+The main Crystal XBE, file packs and supported standalone copies launched through P38 use direct file access. A standalone pack must pass the Rev0 checks and contain its own required data. Directly starting another XBE, including a previously generated CrystalRun.xbe, bypasses P38. Use Mod Hub to launch it. CrystalRun38.xbe is the reserved name for the new copy. Allow at least 4 MiB for it. Older copies are left untouched.
+
+Static check
+The pinned Rev0 development image has nine direct call sites into 0x17D6CE through 0x17DAA8. Both generated test images have zero external direct calls or jumps to that region.
+  0x175039                 startup CAP open, playback or recording
+  0x3106F, 0x3121C         audio generation pause and resume
+  0x8E19E, 0x8E1A8        script initialization pause and resume
+  0x182889, 0x182A44      frontend model conversion pause and resume
+  0x1753E8                 teardown and temporary file promotion
+  0xAFA11                  archive streaming CAP query
+0x1883E8 is a separate retail copy and alias routine. P38 skips its shared script and audio copies. The file operation dispatchers stay in direct mode 2. The Retail CAP name can remain in the binary as data.
+
+Data normally supplied or prepared at CAP startup
+A missing or wrong-sized AUDIO\LENGTH.INFO or an active WAV or WMA redirect triggers in-memory duration calculation. This can mean 1,224 audio opens each boot. The five frontend models use existing compressed files when available. Otherwise the retail generator needs the original ANM sources and writable title data. T:\CrystalUI.tmp is reset before each conversion. Reserve that temporary file. No CAP data is migrated.
+
+Simulated checks
+The tests ran with both files absent, then with invalid CAP and temp files present alongside stale Z copies. They checked Vanilla, Alpha, Beta, an empty pack with old cache settings, Alpha again and Vanilla. They also ran a staged compatible Rev0 fixture. The tests trapped CAP state access, verified eight file dispatch paths and checked the handle, offsets and byte counts of three streamed archive reads up to Xbox I/O. Other tests exercised both script paths, the five UI model branches, mocked media decoders and all eight legacy cache combinations. The tests do not cover all indirect branches, the full campaign, actual media decoding, GPU output or physical disk behavior.
+
+Hardware test
+Keep the original XBE and back up saves and title data. Boot P38 with Vanilla first. Start a fresh game, drive across a streaming boundary, change radio stations and start a mission with a cutscene. Try two different packs from Mod Hub, then return to Vanilla. Check the active pack before saving. Use a disposable slot. If available, repeat on a separate copy of the game that already differs in CAP presence. No deletion is required.
+If a dirty disc message appears, record the active pack and exact point in loading. For the main XBE check E:\TDATA\5454000F\CrystalDisc.txt for a fresh P38 report. The report covers selected fatal sites and may retain an earlier failure. Standalone copies do not include this logger.
