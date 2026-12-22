@@ -160,13 +160,13 @@ check('config-only file: missing stock sections filled, config kept', bytes(e.fi
 # T-new Camera Follow / FOV: defaults, parse, bad values, menu steps, save
 FOLB, FOVB = B.FOLB, B.FOVB
 T2 = X[_tp:_tp + 900]; T2 = bytes(T2[:T2.index(b'DeadzoneFix=1\r\n') + 15])
-assert b'CameraFollow=04\r\n' in T2 and b'\nFov=70\r\n' in T2
-e = fresh(STOCK); e.call(A['LOADOPT']); check('defaults follow 4 / fov 70', (e.r8(FOLB), e.r8(FOVB)) == (4, 70))
-e = fresh(STOCK + T2.replace(b'CameraFollow=04', b'CameraFollow=07').replace(b'\nFov=70', b'\nFov=85')); e.call(A['LOADOPT'])
+assert b'CameraFollow=06\r\n' in T2 and b'\nFov=70\r\n' in T2
+e = fresh(STOCK); e.call(A['LOADOPT']); check('defaults follow 6 / fov 70', (e.r8(FOLB), e.r8(FOVB)) == (6, 70))
+e = fresh(STOCK + T2.replace(b'CameraFollow=06', b'CameraFollow=07').replace(b'\nFov=70', b'\nFov=85')); e.call(A['LOADOPT'])
 check('parse follow 7 / fov 85', (e.r8(FOLB), e.r8(FOVB)) == (7, 85), str((e.r8(FOLB), e.r8(FOVB))))
 for a_, b_ in ((b'CameraFollow=00', b'\nFov=69'), (b'CameraFollow=11', b'\nFov=91'), (b'CameraFollow=ab', b'\nFov=xx')):
-    e = fresh(STOCK + T2.replace(b'CameraFollow=04', a_).replace(b'\nFov=70', b_).replace(b'Fps60=0', b'Fps60=1')); e.call(A['LOADOPT'])
-    check('bad %s ignored, rest still loads' % a_.decode(), (e.r8(FOLB), e.r8(FOVB)) == (4, 70) and e.r8(FLG) & 2 == 2)
+    e = fresh(STOCK + T2.replace(b'CameraFollow=06', a_).replace(b'\nFov=70', b_).replace(b'Fps60=0', b'Fps60=1')); e.call(A['LOADOPT'])
+    check('bad %s ignored, rest still loads' % a_.decode(), (e.r8(FOLB), e.r8(FOVB)) == (6, 70) and e.r8(FLG) & 2 == 2)
 def stepv(fn, byte, key, start, arg):
     e = fresh(STOCK); e.call(A['LOADOPT']); e.fileb = bytearray(STOCK); e.w8(byte, start); e.call(A[fn], args=(arg,)); return e.r8(byte), bytes(e.fileb)
 for fn, byte, start, arg, want, line in (('FOLSTEP', FOLB, 4, 3, 5, b'CameraFollow=05'), ('FOLSTEP', FOLB, 10, 4, 1, b'CameraFollow=01'), ('FOLSTEP', FOLB, 1, 2, 10, b'CameraFollow=10'),

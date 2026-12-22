@@ -16,7 +16,7 @@ def step(k, delta, fixing=0, prev=1.0):
 for k in (1, 4, 7, 10):
     for d in (0.03, -0.05):
         got = step(k, d); check('follow %d takes %d0%% of the game step %.2f' % (k, k, d), abs(got - d*k/10) < 2e-4, '%.4f' % got)
-check('unset byte behaves as 4', abs(step(0, 0.05) - 0.02) < 2e-4)
+check('unset byte behaves as 6', abs(step(0, 0.05) - 0.03) < 2e-4)
 check('L-trigger / game recentre is not slowed', abs(step(4, 0.05, fixing=1) - 0.05) < 2e-4)
 check('follow across the +-pi seam', abs(step(4, 0.06, prev=math.pi - 0.02) - 0.024) < 2e-4)
 # pull behind the runner scales with the same setting

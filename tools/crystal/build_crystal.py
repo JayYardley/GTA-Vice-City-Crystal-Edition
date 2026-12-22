@@ -112,8 +112,8 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
                  SY=CST + 24, ONE=CST + 28, NEG=CST + 32, EPS=CST + 36)
         CK = 0x5ECF60
         place(CK, struct.pack('<6f', 100.0, 0.05, 0.08, 10.0, 1.0 / (2 * math.pi), 2 * math.pi), 'camera tuning')
-        CK2N = ['STEPK', 'RDELAY', 'MINSP', 'SPMAX', 'INVRUN', 'RK', 'OMAX', 'FMIN', 'FMAX', 'SQK', 'SQYAW', 'RDEC', 'WLO', 'WHI', 'INVWR']
-        CK2V = [0.12, 25.0, 0.02, 0.5, 1 / 0.09, 0.045, 0.035, 0.7, 1.6, 0.8, 0.35, 0.002, 1.75, 2.6, 1 / 0.85]
+        CK2N = ['STEPK', 'RDELAY', 'MINSP', 'SPMAX', 'INVRUN', 'RK', 'OMAX', 'FMIN', 'FMAX', 'SQK', 'SQYAW', 'RDEC', 'WLO', 'WHI', 'INVWR', 'HDLY']
+        CK2V = [0.12, 25.0, 0.02, 0.5, 1 / 0.09, 0.045, 0.035, 0.7, 1.6, 0.8, 0.35, 0.002, 1.75, 2.6, 1 / 0.85, 25.0]
         place(0x5ECF80, struct.pack('<%df' % len(CK2V), *CK2V), 'camera tuning 2')
         CK2 = {n: 0x5ECF80 + 4 * i for i, n in enumerate(CK2N)}
         orb = """
@@ -351,7 +351,7 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
             movzx eax,byte ptr [0x%(FOLB)X]
             test eax,eax
             jne L_f1
-            mov eax,4
+            mov eax,6
           L_f1:
             cvtsi2ss xmm0,eax
             mulss xmm0,[0x%(TENTH)X]
@@ -395,6 +395,14 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
             mov [esp+0x6C],eax
             movss xmm1,[esp+0x6C]
             movss xmm3,[0x%(ONE)X]
+            cmp dword ptr [0x600FA4],0
+            je L_nolat
+            movss xmm4,[0x600FC0]
+            addss xmm4,[0x373954]
+            movss [0x600FC0],xmm4
+            comiss xmm4,[0x%(HDLY)X]
+            ja L_w1
+          L_nolat:
             comiss xmm1,[0x%(WLO)X]
             jbe L_w1
             movss xmm3,[0x%(WHI)X]
@@ -416,7 +424,7 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
             movzx eax,byte ptr [0x%(FOLB)X]
             test eax,eax
             jne L_f2
-            mov eax,4
+            mov eax,6
           L_f2:
             cvtsi2ss xmm5,eax
             mulss xmm5,[0x%(TENTH)X]
@@ -439,6 +447,11 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
             fsincos
             fstp dword ptr [esp+0x28]
             fstp dword ptr [esp+0x2C]
+            mov eax,[esp+0x28]
+            mov dword ptr [0x600FA8],eax
+            mov eax,[esp+0x2C]
+            mov dword ptr [0x600FAC],eax
+            mov dword ptr [0x600FA0],4
             fld dword ptr [esp+0x20]
             fsincos
             fstp dword ptr [esp+0x30]
@@ -737,6 +750,106 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
             mov [eax],cx
             mov [eax+2],dx
           L_done:
+            ; ---- hold the running direction while the follow camera swings behind ----
+            cmp eax,0x441070
+            jne H_out
+            cmp dword ptr [0x600FA0],0
+            je H_off
+            dec dword ptr [0x600FA0]
+            cmp dword ptr [0x600F60],0
+            je H_off
+            ; locked on or firing (shoulder 1 / circle): leave the controls and camera alone
+            cmp word ptr [eax+8],0
+            jne H_off
+            cmp word ptr [eax+0xC],0
+            jne H_off
+            cmp word ptr [eax+0x22],0
+            jne H_off
+            movsx ecx,word ptr [eax]
+            movsx edx,word ptr [eax+2]
+            neg edx
+            cvtsi2ss xmm0,ecx
+            cvtsi2ss xmm1,edx
+            movaps xmm2,xmm0
+            mulss xmm2,xmm2
+            movaps xmm3,xmm1
+            mulss xmm3,xmm3
+            addss xmm2,xmm3
+            sqrtss xmm2,xmm2
+            comiss xmm2,[0x%(H)X]
+            jbe H_off
+            cmp dword ptr [0x600FA4],0
+            je H_try
+            movaps xmm3,xmm0
+            mulss xmm3,[0x600FB8]
+            movaps xmm4,xmm1
+            mulss xmm4,[0x600FBC]
+            addss xmm3,xmm4
+            movaps xmm4,xmm2
+            mulss xmm4,[0x%(HKEEP)X]
+            comiss xmm3,xmm4
+            jae H_rot
+          H_try:
+            xorps xmm3,xmm3
+            subss xmm3,xmm1
+            movaps xmm4,xmm2
+            mulss xmm4,[0x%(HCONE)X]
+            comiss xmm3,xmm4
+            jb H_off
+            mov dword ptr [0x600FA4],1
+            mov dword ptr [0x600FC0],0
+            movaps xmm3,xmm0
+            divss xmm3,xmm2
+            movss [0x600FB8],xmm3
+            movaps xmm3,xmm1
+            divss xmm3,xmm2
+            movss [0x600FBC],xmm3
+            mov ecx,dword ptr [0x600FA8]
+            mov dword ptr [0x600FB0],ecx
+            mov ecx,dword ptr [0x600FAC]
+            mov dword ptr [0x600FB4],ecx
+          H_rot:
+            movss xmm3,[0x600FB0]
+            mulss xmm3,[0x600FA8]
+            movss xmm4,[0x600FB4]
+            mulss xmm4,[0x600FAC]
+            addss xmm3,xmm4
+            movss xmm4,[0x600FB4]
+            mulss xmm4,[0x600FA8]
+            movss xmm5,[0x600FB0]
+            mulss xmm5,[0x600FAC]
+            subss xmm4,xmm5
+            movaps xmm5,xmm0
+            mulss xmm5,xmm3
+            movaps xmm6,xmm1
+            mulss xmm6,xmm4
+            subss xmm5,xmm6
+            mulss xmm0,xmm4
+            mulss xmm1,xmm3
+            addss xmm0,xmm1
+            xorps xmm1,xmm1
+            subss xmm1,xmm5
+            maxss xmm1,xmm5
+            xorps xmm2,xmm2
+            subss xmm2,xmm0
+            maxss xmm2,xmm0
+            maxss xmm1,xmm2
+            comiss xmm1,[0x%(F)X]
+            jbe H_put
+            movss xmm2,[0x%(F)X]
+            divss xmm2,xmm1
+            mulss xmm5,xmm2
+            mulss xmm0,xmm2
+          H_put:
+            cvtss2si ecx,xmm5
+            cvtss2si edx,xmm0
+            neg edx
+            mov word ptr [eax],cx
+            mov word ptr [eax+2],dx
+            jmp H_out
+          H_off:
+            mov dword ptr [0x600FA4],0
+          H_out:
             movups xmm0,[esp]
             movups xmm1,[esp+0x10]
             movups xmm2,[esp+0x20]
@@ -747,7 +860,7 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
             add esp,0x70
             pop edx
             pop ecx
-            ret""" % dict(K=Kc, F=Kc + 4, G=Kc + 8, R0=Kc + 12, IW=Kc + 16, ONE=Kc + 20, NEG=Kc + 24, NF=Kc + 28, FL=FLG))
+            ret""" % dict(K=Kc, F=Kc + 4, G=Kc + 8, R0=Kc + 12, IW=Kc + 16, ONE=Kc + 20, NEG=Kc + 24, NF=Kc + 28, FL=FLG, H=Kc + 32, HKEEP=Kc + 36, HCONE=Kc + 40))
         def dzf(a):   # 0x189FE1: the pad code uses a 0.6 dead zone until every stick direction has been pushed past 0.6
             # ("calibration"), then 0.25.  With Deadzone Fix on, always use the calibrated dead zone (no warm-up).
             return ('test byte ptr [0x%X],8\njne L_b\nmovss xmm1,[0x3D0184]\nL_b:\njmp 0x189FE9' % FLG)
@@ -789,7 +902,7 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
                b'; 100 = normal. Also set in Crystal Config > Camera Speed.\r\n'
                b'CameraSpeed=100\r\n'
                b'; Modern camera follow while you move: 01 (loose) to 10 (tight).\r\n'
-               b'CameraFollow=04\r\n'
+               b'CameraFollow=06\r\n'
                b'; Field of view for normal play: 70 (stock) to 90.\r\n'
                b'Fov=70\r\n'
                b'; Motion trails. 0 = off, 1 = on. Also set in Crystal Config > Trails.\r\n'
@@ -833,7 +946,7 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
         CAP = 0x3C0
         t = ('push ebp\nmov ebp,esp\npush ebx\npush esi\npush edi\nsub esp,0x%X\n' % (BUF + 0x14)
              + 'mov byte ptr [0x%X],0x1E\nmov byte ptr [0x%X],10\n' % (FLG, SPDB)
-             + 'mov byte ptr [0x%X],70\nmov byte ptr [0x%X],4\n' % (FOVB, FOLB)) + Z(a) \
+             + 'mov byte ptr [0x%X],70\nmov byte ptr [0x%X],6\n' % (FOVB, FOLB)) + Z(a) \
             + open_call(0x80100000, 1, 0x80, 1, 0x60)
         t += 'mov dword ptr [ebp-0x48],0\n'
         t += ('L_rd:\ncmp dword ptr [ebp-0x48],%d\njae L_done\npush 0\npush 1\nmov eax,[ebp-0x24]\nmov ecx,[ebp-0x48]\n'
@@ -1490,7 +1603,7 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
     ]
 
     if stick:
-        items += [('STKC', struct.pack('<8f', 64.0, 127.0, 63.0 / 41.0, 0.85, 10.0, 1.0, -1.0, -128.0), 16), ('CMNX', cmx, 16), ('DZF', dzf, 4)]
+        items += [('STKC', struct.pack('<11f', 64.0, 127.0, 63.0 / 41.0, 0.85, 10.0, 1.0, -1.0, -128.0, 40.0, 0.766, 0.6428), 16), ('CMNX', cmx, 16), ('DZF', dzf, 4)]
 
     def gap(n, al):
         o, lim = off(TAIL_LO), off(TAIL_HI)
