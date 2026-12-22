@@ -146,7 +146,10 @@ for name, lst in (('Liberty_City', 'Liberty_City-pack-files.txt'), ('Biohazard',
     e, files, fs, rc, active = run(name, lst)
     check(name + ': pack accepted and active', rc == 0 and active > 0)
     root = 'D:\\modpacks\\%s\\' % name
-    miss = [p for p in files if len(p) <= 89 and (e.open_('D:\\' + p, RES) or '').lower() != (root + p).lower()]
+    low_ = {p.lower() for p in files}
+    stale = [p for p in files if re.search(r'compressed_[^\\]*\.anm$', p, re.I) and re.sub('compressed_', '', p, flags=re.I).lower() not in low_]
+    check(name + ': pack menu caches without a source are not served (%d)' % len(stale), not any(e.open_('D:\\' + p, RES) for p in stale))
+    miss = [p for p in files if p not in stale and len(p) <= 89 and (e.open_('D:\\' + p, RES) or '').lower() != (root + p).lower()]
     check(name + ': every pack file is served from the pack (%d)' % len(files), not miss, str(miss[:5]))
     low = {p.lower() for p in files}
     wrong = []
@@ -160,6 +163,16 @@ for name, lst in (('Liberty_City', 'Liberty_City-pack-files.txt'), ('Biohazard',
     check(name + ': doubled slashes and .\\ still match', (e.open_('D:\\\\neo\\UserInterface\\\\models\\.\\R3_Menu_602.dds', RES) or '').lower() == (root + 'neo\\userinterface\\models\\r3_menu_602.dds').lower() if 'neo\\userinterface\\models\\r3_menu_602.dds' in low else True)
     check(name + ': unknown file is left alone', e.open_('D:\\data\\nothing.dat', RES) is None)
     check(name + ': saves drive untouched', e.open_('U:\\save.b', RES) is None)
+
+# a pack that ships its own menu and the matching cache keeps both
+fs = FS()
+for p in STOCK: fs.add('D:\\' + p, 4096)
+M = 'neo\\UserInterface\\models\\'
+for p in ('R3_Menu.anm', 'compressed_R3_Menu.anm'): fs.add('D:\\modpacks\\Own\\' + M + p)
+fs.add('D:\\modpacks\\Own\\data\\default.ide')
+e = Emu(fs); e.boot('Own')
+for p in ('R3_Menu.anm', 'compressed_R3_Menu.anm', 'compressed_r3_menu.anm'):
+    check('own menu pack: %s served' % p, (e.open_('D:\\' + M + p, RES) or '').lower() == ('D:\\modpacks\\Own\\' + M + p).lower())
 
 # a flat pack (files dropped in one folder) must still be matched by file name
 fs = FS()

@@ -20,7 +20,7 @@ ks = Ks(KS_ARCH_X86, KS_MODE_32)
 FLG, SPDB, SBUF, TENTH = 0x600F40, 0x600F41, 0x600F10, 0x5ECF50
 FOVB, FOLB = 0x600F42, 0x600F43   # field of view in degrees; camera follow 1..10
 INI_OFS = 0x1FAA         # Crystal options are appended to CrystalHD.ini after the stock sections (stock size 0x1F70)
-TAIL_LO, TAIL_HI = 0x601000, 0x605000
+TAIL_LO, TAIL_HI = 0x601000, 0x606000
 
 
 def asm(code, addr):
@@ -1287,7 +1287,7 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
             push esi
             push edi
             push ebx
-            sub esp,0xC0
+            sub esp,0x120
             mov esi,dword ptr [ebp+8]
             xor eax,eax
             cmp dword ptr [0x5ED000],0
@@ -1318,6 +1318,63 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
             inc edi
             jmp copy
           table:
+            mov ecx,esi
+            mov ebx,esi
+          base:
+            mov al,byte ptr [ecx]
+            inc ecx
+            test al,al
+            je named
+            cmp al,0x5C
+            jne base
+            mov ebx,ecx
+            jmp base
+          named:
+            sub ecx,ebx
+            cmp ecx,16
+            jb serve
+            mov eax,dword ptr [ebx]
+            or eax,0x20202020
+            cmp eax,0x706D6F63
+            jne serve
+            mov eax,dword ptr [ebx+4]
+            or eax,0x20202020
+            cmp eax,0x73736572
+            jne serve
+            mov eax,dword ptr [ebx+7]
+            or eax,0x00202020
+            cmp eax,0x5F646573
+            jne serve
+            mov eax,dword ptr [ebx+ecx-5]
+            or eax,0x20202000
+            cmp eax,0x6D6E612E
+            jne serve
+            lea edi,[esp]
+            mov ecx,esi
+          head:
+            cmp ecx,ebx
+            je tail
+            mov al,byte ptr [ecx]
+            mov byte ptr [edi],al
+            inc ecx
+            inc edi
+            jmp head
+          tail:
+            add ecx,11
+          tcopy:
+            mov al,byte ptr [ecx]
+            mov byte ptr [edi],al
+            inc ecx
+            inc edi
+            test al,al
+            jne tcopy
+            lea eax,[esp]
+            push eax
+            call 0x%X
+            pop ecx
+            test eax,eax
+            je no
+          serve:
             push esi
             call 0x5E7A17
             pop ecx
@@ -1357,12 +1414,12 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
           no:
             xor eax,eax
           out:
-            add esp,0xC0
+            add esp,0x120
             pop ebx
             pop edi
             pop esi
             pop ebp
-            ret"""
+            ret""" % a['RES2']
 
     # Guessing by file name is only for packs that do not keep the game's folder layout.
     def cand(a):
@@ -1425,6 +1482,7 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
         ('NUMSTR', numstr, 4), ('FOLSTEP', stepper(FOLB, 1, 10, 1), 4), ('FOVSTEP', stepper(FOVB, 70, 90, 5), 4), ('FOVX', fovx, 4), ('S_OFF', b'Off\0', 1), ('S_ON', b'On\0', 1),
         ('LOADOPT', loadopt, 4), ('SAVE', saveopt, 4), ('TOG2', toggle(2), 4), ('TOG4', toggle(4), 4), ('TOG8', toggle(8), 4),
         ('SPD', spd, 4), ('TOGT', togt, 4), ('TOGS', togs, 4), ('TOGH', togh, 4), ('TAPPLY', tapply, 4), ('MYTXT', mytxt, 4),
+        ('U_ADV', 'ADVANCED SETTINGS\0'.encode('utf-16le'), 2), ('S_ADV', b'Advanced Settings\0', 1), ('S_BADV', b'B: Advanced Settings\0', 1),
         ('U_DSP', DSP, 2), ('U_CC', ''.join(c + '\0' for c in 'Crystal Config').encode('latin1') + b'\0\0', 2), ('SPDSTR', spdstr, 4), ('MAP', mapper, 4), ('LBL', label, 4), ('VAL', value, 4), ('HND', handler, 4),
         ('BOOT', boot, 4), ('MFIX', mfix, 4),
         ('HFA', hfa, 4), ('HGT', hgate, 4),
@@ -1466,6 +1524,11 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
     def rel(op, va, tgt): return asm('%s 0x%X' % (op, tgt), va)
     for va in (0x5DE7BF, 0x5DE7E7, 0x5E7CAD, 0x5E82A8):
         patch(va, rel('call', va, 0x5E7A17), rel('call', va, A_['RES2']), 'folder redirect')
+    # the Display page is "Crystal Config" now, so the row and window it opens are "Advanced Settings"
+    mov = lambda reg, va: asm('mov %s,0x%X' % (reg, va), 0x601800)
+    for va, reg, was, new in ((0x5D7182, 'eax', 0x5DA3F0, 'U_ADV'), (0x5E736B, 'esi', 0x5DA3F0, 'U_ADV'),
+                              (0x5D85CE, 'eax', 0x5DA20F, 'S_ADV'), (0x5E7F2B, 'eax', 0x5E8E4A, 'S_BADV')):
+        patch(va, mov(reg, was), mov(reg, A_[new]), 'rename ' + new)
     patch(0x5DFE99, bytes.fromhex('8b458cc60000'), rel('jmp', 0x5DFE99, 0x5DFD97), 'full table: skip the file, keep the pack')
     patch(0x5DFEF1, bytes.fromhex('83f87f77a3'), rel('jmp', 0x5DFEF1, A_['CAND']), 'name guessing')
     patch(0x5E3585, rel('je', 0x5E3585, 0x5E3027), rel('je', 0x5E3585, 0x5E31B5), 'guess not added: skip')
