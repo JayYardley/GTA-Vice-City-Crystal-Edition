@@ -28,7 +28,7 @@ def asm(code, addr):
     return bytes(enc)
 
 
-NEW_VA, NEW_SZ = 0x601000, 0x4000
+NEW_VA, NEW_SZ = 0x601000, 0x5000
 
 
 def add_section(d, name=b'.crx\0', size=NEW_SZ, flags=6):
@@ -234,6 +234,21 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
             fsqrt
             fstp dword ptr [esp+0x1C]
             ; ---- collision squeeze: R well below its recent maximum means the game is pushing the camera off a wall ----
+            mov eax,dword ptr [0x43F530]
+            cmp eax,dword ptr [0x600F90]
+            je L_zsame
+            mov dword ptr [0x600F90],eax
+            mov dword ptr [0x600F94],0x43160000
+          L_zsame:
+            movss xmm0,[0x600F94]
+            xorps xmm1,xmm1
+            comiss xmm0,xmm1
+            jbe L_zdone
+            subss xmm0,[0x373954]
+            movss [0x600F94],xmm0
+            movss xmm0,[esp+0x18]
+            movss [0x%(RMAX)X],xmm0
+          L_zdone:
             movss xmm0,[esp+0x18]
             movss xmm1,[0x%(RMAX)X]
             comiss xmm0,xmm1
@@ -1264,7 +1279,144 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
             cmp eax, 5
             jmp 0x1A61C1"""
 
+    # ---- mod loader: any file in the active pack wins over the stock one (new files and main.scm included) ----
+    def res2(a):
+        return """
+            push ebp
+            mov ebp,esp
+            push esi
+            push edi
+            push ebx
+            sub esp,0xC0
+            mov esi,dword ptr [ebp+8]
+            xor eax,eax
+            cmp dword ptr [0x5ED000],0
+            je out
+            mov edi,esi
+            mov ecx,esi
+          copy:
+            mov al,byte ptr [ecx]
+            mov byte ptr [edi],al
+            inc ecx
+            test al,al
+            je table
+            cmp al,0x5C
+            jne next
+          skip:
+            cmp byte ptr [ecx],0x5C
+            jne dot
+            inc ecx
+            jmp skip
+          dot:
+            cmp byte ptr [ecx],0x2E
+            jne next
+            cmp byte ptr [ecx+1],0x5C
+            jne next
+            add ecx,2
+            jmp skip
+          next:
+            inc edi
+            jmp copy
+          table:
+            push esi
+            call 0x5E7A17
+            pop ecx
+            test eax,eax
+            jne out
+            mov al,byte ptr [esi]
+            or al,0x20
+            cmp al,0x64
+            jne no
+            cmp word ptr [esi+1],0x5C3A
+            jne no
+            lea edi,[esi+3]
+            cmp byte ptr [edi],0
+            je no
+            mov eax,edi
+            call 0x5DF57F
+            test eax,eax
+            jne no
+            mov eax,edi
+            call 0x5DE9E8
+            cmp eax,90
+            ja no
+            lea eax,[esp]
+            mov edx,0x5ED62D
+            call 0x5DEAC6
+            mov edx,edi
+            call 0x5DEAC6
+            lea eax,[esp]
+            call 0x5DEAE1
+            test eax,eax
+            je no
+            mov eax,esi
+            lea edx,[esp]
+            call 0x5DEAC6
+            mov eax,1
+            jmp out
+          no:
+            xor eax,eax
+          out:
+            add esp,0xC0
+            pop ebx
+            pop edi
+            pop esi
+            pop ebp
+            ret"""
+
+    # Guessing by file name is only for packs that do not keep the game's folder layout.
+    def cand(a):
+        return """
+            pushad
+            mov esi,dword ptr [ebp-0x70]
+            sub esp,0x200
+            lea eax,[esp]
+            mov edx,0x5E8939
+            call 0x5DEAC6
+          comp:
+            mov cl,byte ptr [esi]
+            test cl,cl
+            je allow
+            cmp cl,0x5C
+            je dir
+            mov byte ptr [eax],cl
+            inc eax
+            inc esi
+            jmp comp
+          dir:
+            mov byte ptr [eax],0
+            lea eax,[esp+0x80]
+            push eax
+            lea eax,[esp+4]
+            push eax
+            mov eax,0x194461
+            call eax
+            cmp eax,-1
+            je allow
+            push eax
+            call dword ptr [0x28DF6C]
+            test byte ptr [esp+0x80],0x10
+            je allow
+            add esp,0x200
+            popad
+            jmp 0x5DFD97
+          allow:
+            add esp,0x200
+            popad
+            cmp eax,0x7F
+            ja 0x5DFE99
+            jmp 0x5DFEF6"""
+
+    # More redirected files than the table holds: some audio may be served by folder, so measure it again.
+    def aud(a):
+        return """
+            mov edi,dword ptr [0x5ED000]
+            cmp edi,127
+            jae 0x5E8528
+            jmp 0x5E8508"""
+
     items = [
+        ('RES2', res2, 16), ('CAND', cand, 4), ('AUD', aud, 4),
         ('TPL', TPL_TXT, 4), ('DEFIMG', DEFIMG, 4), ('TRLR', b'[Launch]\r\nMod=' + b' ' * 42 + b'\r\n', 1), ('KEYS', KEYS_BLOB, 1),
         ('S_FPS', T(b'Frame Rate') + b'\0', 1), ('S_30', b'30 FPS\0', 1), ('S_60', b'60 FPS\0', 1),
         ('S_EMPTY', b'Mod list empty. Place mod packs into their own folders in /modpacks/\0', 1),
@@ -1311,6 +1463,14 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
     print('options block: %d bytes of code/data placed, ini block %d bytes at +0x%X' % (used, LEN, INI_OFS))
 
     # ---- hooks into the game ----
+    def rel(op, va, tgt): return asm('%s 0x%X' % (op, tgt), va)
+    for va in (0x5DE7BF, 0x5DE7E7, 0x5E7CAD, 0x5E82A8):
+        patch(va, rel('call', va, 0x5E7A17), rel('call', va, A_['RES2']), 'folder redirect')
+    patch(0x5DFE99, bytes.fromhex('8b458cc60000'), rel('jmp', 0x5DFE99, 0x5DFD97), 'full table: skip the file, keep the pack')
+    patch(0x5DFEF1, bytes.fromhex('83f87f77a3'), rel('jmp', 0x5DFEF1, A_['CAND']), 'name guessing')
+    patch(0x5E3585, rel('je', 0x5E3585, 0x5E3027), rel('je', 0x5E3585, 0x5E31B5), 'guess not added: skip')
+    patch(0x5E35B5, rel('jne', 0x5E35B5, 0x5E3027), rel('jne', 0x5E35B5, 0x5E31B5), 'guess duplicate: skip')
+    patch(0x5E8502, bytes.fromhex('8b3d00d05e00'), rel('jmp', 0x5E8502, A_['AUD']), 'audio lengths')
     patch(0x5DCB32, bytes.fromhex('83fa01741e'), jmp(0x5DCB32, A_['MAP']), 'mapper hook')
     patch(0x5DE814, bytes.fromhex('83c005'), bytes.fromhex('83c010'), 'row count')
     patch(0x5DCBEC, bytes.fromhex('83f806750a'), jmp(0x5DCBEC, A_['LBL']), 'label hook')
