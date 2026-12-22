@@ -28,3 +28,5 @@
 
 **Crystal 480p free RAM performance measurements:**
 
+
+Current test build and notes: [docs/crystal-p63.md](docs/crystal-p63.md).

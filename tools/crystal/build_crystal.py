@@ -1,0 +1,1496 @@
+#!/usr/bin/env python3
+"""Build Crystal P45 from Crystal-P38-HUD.xbe: one readable INI, all Crystal options as 0/1 keys.
+
+Usage: build_crystal.py <P38.xbe> <out.xbe> [parts]   parts = case,ammo,accel,stick  (default: all four)
+
+Options are appended to CrystalHD.ini after the stock 0x1F70 bytes (the stock saver never reads or writes past that):
+    [Crystal]
+    Fps60=0            0 = 30 FPS, 1 = 60 FPS
+    ModernCamera=0     0 = vanilla, 1 = modern right-stick orbit camera
+    CameraSpeed=100    percent, 030..270 in steps of 10
+    DeadzoneFix=1       0/1: stretch weak diagonals on non-Xbox pads
+The stock [Config] header is untouched (Resolution= is 0/1 again), so the stock validators/loaders are unchanged.
+Runtime state: FLG (bit1 = 60 FPS, bit2 = modern, bit3 = stick boost) and SPDB (speed/10) in the tail of .crmods.
+"""
+import hashlib, math, struct, sys
+from keystone import Ks, KS_ARCH_X86, KS_MODE_32
+
+XBE_BASE, CR_VA, CR_RAW, CR_SZ = 0x10000, 0x5D5000, 0x2EE000, 0x18000
+ks = Ks(KS_ARCH_X86, KS_MODE_32)
+FLG, SPDB, SBUF, TENTH = 0x600F40, 0x600F41, 0x600F10, 0x5ECF50
+FOVB, FOLB = 0x600F42, 0x600F43   # field of view in degrees; camera follow 1..10
+INI_OFS = 0x1FAA         # Crystal options are appended to CrystalHD.ini after the stock sections (stock size 0x1F70)
+TAIL_LO, TAIL_HI = 0x601000, 0x605000
+
+
+def asm(code, addr):
+    enc, _ = ks.asm(code, addr)
+    return bytes(enc)
+
+
+NEW_VA, NEW_SZ = 0x601000, 0x4000
+
+
+def add_section(d, name=b'.crx\0', size=NEW_SZ, flags=6):
+    """Append a preloaded executable section at the end (XboxImageXploder style)."""
+    so = struct.unpack('<I', d[0x120:0x124])[0] - XBE_BASE
+    n = struct.unpack('<I', d[0x11C:0x120])[0]
+    end = so + n * 56
+    assert len(d) == 0x31A000 and bytes(d[end:end + 56]) != bytes(56) and end == 0x1670
+    # make room: the three .cr* names and page-ref words follow the array; move them
+    SHIFT = 0x90
+    blob = bytes(d[end:end + 64]); assert not any(d[end + SHIFT:end + SHIFT + 64])
+    d[end + SHIFT:end + SHIFT + 64] = blob
+    d[end:end + 64] = bytes(64)
+    for i in range(n):
+        o = so + i * 56
+        for f in (20, 24, 28, 32):
+            p = struct.unpack('<I', d[o + f:o + f + 4])[0]
+            if end <= p - XBE_BASE < end + 64:
+                d[o + f:o + f + 4] = struct.pack('<I', p + SHIFT)
+    nm = end + 0xE0
+    assert not any(d[nm:nm + 16])
+    d[nm:nm + len(name)] = name
+    head = nm + 8
+    d += bytes(size)
+    raw = len(d) - size
+    hdr = struct.pack('<IIIIIIIII', flags, NEW_VA, size, raw, size, nm + XBE_BASE, 0, head + XBE_BASE, head + XBE_BASE)
+    d[end:end + 36] = hdr
+    d[end + 36:end + 56] = hashlib.sha1(struct.pack('<I', size) + bytes(size)).digest()
+    d[0x11C:0x120] = struct.pack('<I', n + 1)
+    soi, = struct.unpack('<I', d[0x10C:0x110]); d[0x10C:0x110] = struct.pack('<I', soi + size)
+    return d
+
+
+def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
+    d = add_section(bytearray(src))
+
+    def off(va): return CR_RAW + (va - CR_VA)
+
+    def patch(va, old, new, tag):
+        o = off(va)
+        assert bytes(d[o:o + len(old)]) == old, '%s: unexpected bytes at %08X: %s' % (
+            tag, va, bytes(d[o:o + len(old)]).hex())
+        assert len(new) <= len(old), tag
+        d[o:o + len(old)] = new + b'\x90' * (len(old) - len(new))
+
+    def place(va, blob, tag):
+        o = off(va)
+        assert not any(d[o:o + len(blob)]), '%s: free space not empty at %08X' % (tag, va)
+        d[o:o + len(blob)] = blob
+
+    def tpatch(va, old, new, tag):
+        o = va - 0x10000          # .text: VA 0x12000 <-> raw 0x2000
+        assert bytes(d[o:o + len(old)]) == old, '%s: unexpected bytes at %08X: %s' % (tag, va, bytes(d[o:o + len(old)]).hex())
+        assert len(new) == len(old), tag
+        d[o:o + len(old)] = new
+
+    def jmp(va, target): return asm('jmp 0x%X' % target, va)
+
+    def T(b):  # capital R renders with a stray mark in the game font; lowercase r is clean
+        return b.replace(b'R', b'r') if case else b
+
+    if True:
+        # ---- Modern camera: the right stick no longer requests first-person look ----
+        # The two stick reads feeding the free-look trigger (TheCamera update) go through stubs
+        # that report "centred" when bit2 of RES is set, else tail-jump to the real accessors.
+        for tag, va, tgt, old in (('X', 0x7D1B6, 0x947B4, 'e8f9750100'), ('Y', 0x7D1C0, 0x947E1, 'e81c760100')):
+            stub = {'X': 0x5ECAC0, 'Y': 0x5ECAE0}[tag]
+            place(stub, asm('test byte ptr [0x%X],4 ; je v ; xor eax,eax ; ret ; v: jmp 0x%X' % (FLG, tgt), stub), 'trigger ' + tag)
+            tpatch(va, bytes.fromhex(old), asm('call 0x%X' % stub, va), 'trigger hook ' + tag)
+
+        # ---- Modern camera stage 2: orbit the follow camera with the right stick ----
+        # Hooked at the return of the mode-4 (follow ped) camera call in the camera dispatcher.
+        # ebx = CCam*, [ebp-0x1C..0x14] = follow target (pivot), Source = +0x174, Front = +0x168.
+        # View turns right for +X; camera goes down for +Y.  Flip SX/SY below if hardware disagrees.
+        ORB, CST = 0x5ECB00, 0x5ECF20
+        place(TENTH, struct.pack('<f', 0.1), 'speed step')
+        SX, SY = 1.0, 1.0
+        consts = struct.pack('<10f', 1.0 / 107.0, 0.05, 0.03, -0.12, 1.05, SX, SY, 1.0, -1.0, 0.01)
+        place(CST, consts, 'orbit constants')
+        C = dict(INV=CST, YAW=CST + 4, PIT=CST + 8, PMIN=CST + 12, PMAX=CST + 16, SX=CST + 20,
+                 SY=CST + 24, ONE=CST + 28, NEG=CST + 32, EPS=CST + 36)
+        CK = 0x5ECF60
+        place(CK, struct.pack('<6f', 100.0, 0.05, 0.08, 10.0, 1.0 / (2 * math.pi), 2 * math.pi), 'camera tuning')
+        CK2N = ['STEPK', 'RDELAY', 'MINSP', 'SPMAX', 'INVRUN', 'RK', 'OMAX', 'FMIN', 'FMAX', 'SQK', 'SQYAW', 'RDEC', 'WLO', 'WHI', 'INVWR']
+        CK2V = [0.12, 25.0, 0.02, 0.5, 1 / 0.09, 0.045, 0.035, 0.7, 1.6, 0.8, 0.35, 0.002, 1.75, 2.6, 1 / 0.85]
+        place(0x5ECF80, struct.pack('<%df' % len(CK2V), *CK2V), 'camera tuning 2')
+        CK2 = {n: 0x5ECF80 + 4 * i for i, n in enumerate(CK2N)}
+        orb = """
+            test byte ptr [0x%(RES)X],4
+            jne L_go
+            mov dword ptr [0x%(TH)X],0
+            mov dword ptr [0x%(VALID)X],0
+            mov dword ptr [0x%(RMAX)X],0
+            jmp 0x730F9
+          L_go:
+            pushfd
+            pushad
+            sub esp,0x80
+            call 0x947B4
+            movsx eax,ax
+            mov [esp+0x40],eax
+            call 0x947E1
+            movsx eax,ax
+            mov [esp+0x44],eax
+            ; ---- deadzone (20/127) and normalise both axes ----
+            mov eax,[esp+0x40]
+            mov ecx,eax
+            sar ecx,31
+            xor eax,ecx
+            sub eax,ecx
+            sub eax,20
+            jg L_axok
+            xor eax,eax
+          L_axok:
+            xor eax,ecx
+            sub eax,ecx
+            cvtsi2ss xmm0,eax
+            mulss xmm0,[0x%(INV)X]
+            movss [esp+0x48],xmm0
+            mov eax,[esp+0x44]
+            mov ecx,eax
+            sar ecx,31
+            xor eax,ecx
+            sub eax,ecx
+            sub eax,20
+            jg L_ayok
+            xor eax,eax
+          L_ayok:
+            xor eax,ecx
+            sub eax,ecx
+            cvtsi2ss xmm0,eax
+            mulss xmm0,[0x%(INV)X]
+            movss [esp+0x4C],xmm0
+            ; ---- idle recentre: after ~2 s without right-stick input ease the vertical offset back to 0 ----
+            mov eax,[esp+0x48]
+            or eax,[esp+0x4C]
+            add eax,eax
+            jne L_stk
+            movss xmm0,[0x%(IDLE)X]
+            addss xmm0,[0x373954]
+            movss [0x%(IDLE)X],xmm0
+            comiss xmm0,[0x%(IDLET)X]
+            jbe L_idl
+            movss xmm1,[0x373954]
+            mulss xmm1,[0x%(EASEK)X]
+            minss xmm1,[0x%(ONE)X]
+            movss xmm3,[0x%(TH)X]
+            mulss xmm1,xmm3
+            subss xmm3,xmm1
+            movss [0x%(TH)X],xmm3
+            mov eax,[0x%(TH)X]
+            and eax,0x7FFFFFFF
+            cmp eax,0x3B03126F
+            jae L_idl
+            mov dword ptr [0x%(TH)X],0
+            jmp L_idl
+          L_stk:
+            mov dword ptr [0x%(IDLE)X],0
+          L_idl:
+            ; ---- angular deltas (time-step scaled) ----
+            movss xmm2,[0x373954]
+            movzx eax,byte ptr [0x%(SPDB)X]
+            cvtsi2ss xmm3,eax
+            mulss xmm3,[0x%(TENTH)X]
+            movss xmm0,[esp+0x48]
+            mulss xmm0,[0x%(YAW)X]
+            mulss xmm0,xmm2
+            mulss xmm0,xmm3
+            mulss xmm0,[0x%(SX)X]
+            movss [esp+0x00],xmm0
+            movss xmm1,[esp+0x4C]
+            mulss xmm1,[0x%(PIT)X]
+            mulss xmm1,xmm2
+            mulss xmm1,xmm3
+            mulss xmm1,[0x%(SY)X]
+            movss [esp+0x04],xmm1
+            ; ---- v = Source - pivot ----
+            movss xmm0,[ebx+0x174]
+            subss xmm0,[ebp-0x1C]
+            movss [esp+0x08],xmm0
+            movss xmm0,[ebx+0x178]
+            subss xmm0,[ebp-0x18]
+            movss [esp+0x0C],xmm0
+            movss xmm0,[ebx+0x17C]
+            subss xmm0,[ebp-0x14]
+            movss [esp+0x10],xmm0
+            ; ---- h^2, R ----
+            fld dword ptr [esp+0x08]
+            fmul st(0),st(0)
+            fld dword ptr [esp+0x0C]
+            fmul st(0),st(0)
+            faddp st(1),st(0)
+            fst dword ptr [esp+0x14]
+            fld dword ptr [esp+0x10]
+            fmul st(0),st(0)
+            faddp st(1),st(0)
+            fsqrt
+            fstp dword ptr [esp+0x18]
+            movss xmm0,[esp+0x18]
+            comiss xmm0,[0x%(EPS)X]
+            jbe L_done
+            fld dword ptr [esp+0x14]
+            fsqrt
+            fstp dword ptr [esp+0x1C]
+            ; ---- collision squeeze: R well below its recent maximum means the game is pushing the camera off a wall ----
+            movss xmm0,[esp+0x18]
+            movss xmm1,[0x%(RMAX)X]
+            comiss xmm0,xmm1
+            jae L_rup
+            movss xmm2,[0x373954]
+            mulss xmm2,[0x%(RDEC)X]
+            minss xmm2,[0x%(ONE)X]
+            subss xmm1,xmm0
+            mulss xmm1,xmm2
+            movss xmm3,[0x%(RMAX)X]
+            subss xmm3,xmm1
+            movss [0x%(RMAX)X],xmm3
+            jmp L_rdone
+          L_rup:
+            movss [0x%(RMAX)X],xmm0
+          L_rdone:
+            movss xmm1,[0x%(RMAX)X]
+            mulss xmm1,[0x%(SQK)X]
+            xor eax,eax
+            comiss xmm1,xmm0
+            seta al
+            mov [esp+0x50],eax
+            cmp eax,0
+            je L_nosq
+            movss xmm0,[esp+0x00]
+            mulss xmm0,[0x%(SQYAW)X]
+            movss [esp+0x00],xmm0
+          L_nosq:
+            ; ---- player velocity from the pivot ----
+            movss xmm0,[ebp-0x1C]
+            subss xmm0,[0x%(PPX)X]
+            movss xmm1,[ebp-0x18]
+            subss xmm1,[0x%(PPY)X]
+            movss [esp+0x5C],xmm0
+            movss [esp+0x60],xmm1
+            movss xmm2,[ebp-0x1C]
+            movss [0x%(PPX)X],xmm2
+            movss xmm2,[ebp-0x18]
+            movss [0x%(PPY)X],xmm2
+            ; ---- elevation phi (clamped) and azimuth theta ----
+            fld dword ptr [esp+0x10]
+            fld dword ptr [esp+0x1C]
+            fpatan
+            fstp dword ptr [esp+0x38]
+            cmp dword ptr [esp+0x50],0
+            je L_pnorm
+            movss xmm0,[esp+0x38]
+            movss [esp+0x20],xmm0
+            jmp L_pdone
+          L_pnorm:
+            movss xmm0,[0x%(TH)X]
+            subss xmm0,[esp+0x04]
+            addss xmm0,[esp+0x38]
+            minss xmm0,[0x%(PMAX)X]
+            maxss xmm0,[0x%(PMIN)X]
+            movss [esp+0x20],xmm0
+            subss xmm0,[esp+0x38]
+            movss [0x%(TH)X],xmm0
+          L_pdone:
+            fld dword ptr [esp+0x0C]
+            fld dword ptr [esp+0x08]
+            fpatan
+            cmp dword ptr [esp+0x50],0
+            jne L_nosm
+            cmp dword ptr [0x%(VALID)X],0
+            je L_nosm
+            movss xmm0,[0x373954]
+            comiss xmm0,[0x%(DTMAX)X]
+            ja L_nosm
+            ; ---- azimuth: small per-frame steps (the game's own follow) pass untouched; big snaps are spread out ----
+            fld st(0)
+            fsub dword ptr [0x%(PREV)X]
+            fld st(0)
+            fmul dword ptr [0x%(INV2PI)X]
+            frndint
+            fmul dword ptr [0x%(TWOPI)X]
+            fsubp st(1),st(0)
+            fstp dword ptr [esp+0x54]
+            mov eax,[esp+0x54]
+            and eax,0x7FFFFFFF
+            mov [esp+0x58],eax
+            movss xmm0,[esp+0x58]
+            movss xmm1,[0x373954]
+            mulss xmm1,[0x%(STEPK)X]
+            comiss xmm0,xmm1
+            jbe L_step
+            movss xmm0,[0x373954]
+            mulss xmm0,[0x%(KSM)X]
+            minss xmm0,[0x%(ONE)X]
+            movss [esp+0x3C],xmm0
+            fstp st(0)
+            fld dword ptr [esp+0x54]
+            fmul dword ptr [esp+0x3C]
+            fadd dword ptr [0x%(PREV)X]
+            jmp L_small
+          L_step:
+            ; ---- Camera Follow: take only part of the game's own follow step (not while it is deliberately recentring) ----
+            cmp byte ptr [ebx+4],0
+            jne L_small
+            movzx eax,byte ptr [0x%(FOLB)X]
+            test eax,eax
+            jne L_f1
+            mov eax,4
+          L_f1:
+            cvtsi2ss xmm0,eax
+            mulss xmm0,[0x%(TENTH)X]
+            movss [esp+0x3C],xmm0
+            fstp st(0)
+            fld dword ptr [esp+0x54]
+            fmul dword ptr [esp+0x3C]
+            fadd dword ptr [0x%(PREV)X]
+          L_small:
+            ; ---- recentre behind the direction of travel; faster the more the player runs towards the camera, and when sprinting ----
+            movss xmm0,[0x%(IDLE)X]
+            comiss xmm0,[0x%(RDELAY)X]
+            jbe L_nosm
+            fld dword ptr [esp+0x5C]
+            fmul st(0),st(0)
+            fld dword ptr [esp+0x60]
+            fmul st(0),st(0)
+            faddp st(1),st(0)
+            fsqrt
+            fdiv dword ptr [0x373954]
+            fstp dword ptr [esp+0x64]
+            movss xmm0,[esp+0x64]
+            comiss xmm0,[0x%(MINSP)X]
+            jbe L_nosm
+            comiss xmm0,[0x%(SPMAX)X]
+            ja L_nosm
+            fld dword ptr [esp+0x60]
+            fchs
+            fld dword ptr [esp+0x5C]
+            fchs
+            fpatan
+            fsub st(0),st(1)
+            fld st(0)
+            fmul dword ptr [0x%(INV2PI)X]
+            frndint
+            fmul dword ptr [0x%(TWOPI)X]
+            fsubp st(1),st(0)
+            fst dword ptr [esp+0x68]
+            mov eax,[esp+0x68]
+            and eax,0x7FFFFFFF
+            mov [esp+0x6C],eax
+            movss xmm1,[esp+0x6C]
+            movss xmm3,[0x%(ONE)X]
+            comiss xmm1,[0x%(WLO)X]
+            jbe L_w1
+            movss xmm3,[0x%(WHI)X]
+            subss xmm3,xmm1
+            mulss xmm3,[0x%(INVWR)X]
+            xorps xmm4,xmm4
+            maxss xmm3,xmm4
+          L_w1:
+            movss xmm2,[esp+0x64]
+            mulss xmm2,[0x%(INVRUN)X]
+            maxss xmm2,[0x%(FMIN)X]
+            minss xmm2,[0x%(FMAX)X]
+            movss xmm4,xmm1
+            mulss xmm4,[0x%(RK)X]
+            movss xmm5,[0x%(OMAX)X]
+            mulss xmm5,xmm2
+            minss xmm4,xmm5
+            mulss xmm4,xmm3
+            movzx eax,byte ptr [0x%(FOLB)X]
+            test eax,eax
+            jne L_f2
+            mov eax,4
+          L_f2:
+            cvtsi2ss xmm5,eax
+            mulss xmm5,[0x%(TENTH)X]
+            mulss xmm4,xmm5
+            mulss xmm4,[0x373954]
+            minss xmm4,xmm1
+            movss [esp+0x70],xmm4
+            mov eax,[esp+0x68]
+            and eax,0x80000000
+            xor [esp+0x70],eax
+            fstp st(0)
+            fadd dword ptr [esp+0x70]
+          L_nosm:
+            fsub dword ptr [esp+0x00]
+            fst dword ptr [0x%(PREV)X]
+            mov dword ptr [0x%(VALID)X],1
+            fstp dword ptr [esp+0x24]
+            ; ---- sin/cos ----
+            fld dword ptr [esp+0x24]
+            fsincos
+            fstp dword ptr [esp+0x28]
+            fstp dword ptr [esp+0x2C]
+            fld dword ptr [esp+0x20]
+            fsincos
+            fstp dword ptr [esp+0x30]
+            fstp dword ptr [esp+0x34]
+            ; ---- v' = R*(cphi*cth, cphi*sth, sphi) ----
+            movss xmm0,[esp+0x18]
+            movss xmm1,xmm0
+            mulss xmm1,[esp+0x30]
+            movss xmm2,xmm1
+            mulss xmm2,[esp+0x28]
+            movss xmm3,xmm1
+            mulss xmm3,[esp+0x2C]
+            movss xmm4,xmm0
+            mulss xmm4,[esp+0x34]
+            ; ---- Source = pivot + v' ----
+            movss xmm5,[ebp-0x1C]
+            addss xmm5,xmm2
+            movss [ebx+0x174],xmm5
+            movss xmm5,[ebp-0x18]
+            addss xmm5,xmm3
+            movss [ebx+0x178],xmm5
+            movss xmm5,[ebp-0x14]
+            addss xmm5,xmm4
+            movss [ebx+0x17C],xmm5
+            ; ---- Front = -v'/R ----
+            movss xmm6,[0x%(NEG)X]
+            divss xmm6,xmm0
+            mulss xmm2,xmm6
+            movss [ebx+0x168],xmm2
+            mulss xmm3,xmm6
+            movss [ebx+0x16C],xmm3
+            mulss xmm4,xmm6
+            movss [ebx+0x170],xmm4
+          L_done:
+            add esp,0x80
+            popad
+            popfd
+            jmp 0x730F9""" % dict(FOLB=FOLB, RES=FLG, SPDB=SPDB, TENTH=TENTH, TH=0x600F00, IDLE=0x600F60, PREV=0x600F64, VALID=0x600F68, RMAX=0x600F74, PPX=0x600F6C, PPY=0x600F70,
+                                **CK2,
+                                IDLET=CK, EASEK=CK + 4, KSM=CK + 8, DTMAX=CK + 12, INV2PI=CK + 16, TWOPI=CK + 20, **C)
+        orb = '\n'.join(l for l in orb.split('\n') if not l.strip().startswith(';'))
+        tpatch(0x72F4A, bytes.fromhex('e9aa010000'), asm('jmp 0x%X' % ORB, 0x72F4A), 'orbit hook')
+
+
+
+    if ammo:
+        # ---- HUD ammo count: centre it directly under the weapon icon, whatever the resolution / aspect / calibration ----
+        # The icon is drawn by one of two calls (centre-based quad 0x10324C at 0x118E99, or rect quad 0x125169 at 0x118FB4).
+        # Two small stubs record the icon's real on-screen centre X and bottom Y; the ammo print at 0x11916C then uses them,
+        # so the text always follows the icon (including HUD scale / offset set in the calibration screen).
+        AMMO, ISA, ISB, ADX, AGAP, AONE = 0x5ECB10, 0x5ECDA0, 0x5ECDD0, 0x5ECFD0, 0x5ECFD4, 0x5ECFD8
+        ICX, ICB, ICV = 0x600F78, 0x600F7C, 0x600F80
+        AMMO_GAP = 1.0
+        place(ADX, struct.pack('<3f', 0.0, AMMO_GAP, 1.0), 'ammo constants')
+        place(ISA, asm("""
+            movss [0x%X],xmm1
+            movss xmm0,[esp+4]
+            addss xmm0,[esp+0x10]
+            movss [0x%X],xmm0
+            mov dword ptr [0x%X],1
+            jmp 0x10324C""" % (ICX, ICB, ICV), ISA), 'icon capture A')
+        place(ISB, asm("""
+            movss xmm0,[eax]
+            addss xmm0,[eax+8]
+            mulss xmm0,[0x2B37F0]
+            movss [0x%X],xmm0
+            movss xmm0,[eax+4]
+            maxss xmm0,[eax+0xC]
+            movss [0x%X],xmm0
+            mov dword ptr [0x%X],1
+            jmp 0x125169""" % (ICX, ICB, ICV), ISB), 'icon capture B')
+        am = """
+            cmp dword ptr [0x%X],0
+            je L_stock
+            mov dword ptr [0x%X],0
+            push dword ptr [0x518618]
+            mov ecx,[0x5D408C]
+            cmp ecx,7
+            ja L_g1
+            mov ecx,[ecx*4+0x5DA980]
+            cmp dword ptr [0x5D4FF0],0
+            je L_p
+            mov ecx,0x5D4C78
+          L_p:
+            movzx ecx,byte ptr [ecx+4]
+            shr ecx,4
+            je L_g1
+            movss xmm2,[ecx*4+0x5DA940]
+            jmp L_h
+          L_g1:
+            movss xmm2,[0x%X]
+          L_h:
+            cvtsi2ss xmm0,dword ptr [0x2C0908]
+            mulss xmm0,[0x2B3990]
+            mulss xmm0,xmm2
+            mulss xmm0,[0x%X]
+            addss xmm0,[0x%X]
+            movss xmm1,[0x%X]
+            sub esp,8
+            movss [esp],xmm1
+            movss [esp+4],xmm0
+            call 0x114B84
+            cvtsi2ss xmm0,dword ptr [0x2C090C]
+            movss [0x518618],xmm0
+            call 0x5DC0B9
+            add esp,8
+            call 0x114BBA
+            pop dword ptr [0x518618]
+            ret
+          L_stock:
+            jmp 0x5DC0B9""" % (ICV, ICV, AONE, AGAP, ICB, ICX)
+        place(AMMO, asm(am, AMMO), 'ammo centre')
+        tpatch(0x118E99, asm('call 0x10324C', 0x118E99), asm('call 0x%X' % ISA, 0x118E99), 'icon hook A')
+        tpatch(0x118FB4, asm('call 0x125169', 0x118FB4), asm('call 0x%X' % ISB, 0x118FB4), 'icon hook B')
+        tpatch(0x11916C, asm('call 0x5DC0B9', 0x11916C), asm('call 0x%X' % AMMO, 0x11916C), 'ammo hook')
+
+        # ---- Calibration screen: the mock HUD draws its own sample "90-30" right-aligned at a fixed offset from the icon box.
+        # Replace that placement: centre the sample under the sample icon box (same rule as the live HUD).
+        CAL, CGAP = 0x5ECE20, 0x5ECFDC
+        place(CGAP, struct.pack('<f', 10.0), 'calibration ammo gap')
+        cal = """
+            mov eax,9
+            call 0x5DEB8F
+            fst dword ptr [ebp-0x1E8]
+            movss xmm2,[ebp-0x1E8]
+            movss xmm3,[ebp-0x1D0]
+            mulss xmm3,[0x2B3AC8]
+            mulss xmm3,xmm2
+            xor ecx,ecx
+            xor edx,edx
+          L_w:
+            movzx eax,byte ptr [edx+0x5E8AC6]
+            test eax,eax
+            je L_d
+            sub eax,0x20
+            movsx eax,word ptr [eax*2+0x2C4A7C]
+            add ecx,eax
+            inc edx
+            jmp L_w
+          L_d:
+            cvtsi2ss xmm0,ecx
+            mulss xmm0,xmm3
+            mulss xmm0,[0x2B37F0]
+            movss xmm1,[ebp-0x1F8]
+            mulss xmm1,[0x2B37F0]
+            addss xmm1,[ebp-0x1EC]
+            addss xmm1,xmm0
+            movss [ebp-0x1DC],xmm1
+            movss xmm0,[ebp-0x1D0]
+            mulss xmm0,xmm2
+            mulss xmm0,[0x%X]
+            addss xmm0,[ebp-0x1F0]
+            addss xmm0,[ebp-0x1F4]
+            movss [ebp-0x1E8],xmm0
+            test esi,esi
+            jmp 0x5E4AEE""" % CGAP
+        place(CAL, asm(cal, CAL), 'calibration ammo stub')
+        patch(0x5E4A9E, bytes.fromhex('b809000000'), jmp(0x5E4A9E, CAL), 'calibration ammo hook')
+
+
+    if accel:
+        # ---- Calibration: position nudges ramp up the longer a direction is held ----
+        # The L/R handler at 5E5F15 does  edi = +-1 * step (step 2, or 1 in fine mode)  and stores it at [ebp-0x38].
+        # ACC keeps a hold timer (TSC based; a gap > ~0.6 s or a direction change resets it) and after 1 s of
+        # holding multiplies the step by 1 + (extra seconds), capped by the hold clamp (about 5x).
+        ACC, LAST, DIRV, HOLD = 0x5EC4C0, 0x600F20, 0x600F24, 0x600F28
+        acc = """
+            push eax
+            push ecx
+            push edx
+            rdtsc
+            mov ecx,eax
+            sub ecx,[0x%(LAST)X]
+            mov [0x%(LAST)X],eax
+            cmp edi,[0x%(DIRV)X]
+            jne L_reset
+            cmp ecx,0x1A000000
+            ja L_reset
+            mov eax,[0x%(HOLD)X]
+            add eax,ecx
+            jc L_cap
+            cmp eax,0xF0000000
+            jbe L_st
+          L_cap:
+            mov eax,0xF0000000
+          L_st:
+            mov [0x%(HOLD)X],eax
+            jmp L_mul
+          L_reset:
+            mov [0x%(DIRV)X],edi
+            xor eax,eax
+            mov [0x%(HOLD)X],eax
+          L_mul:
+            mov ecx,1
+            sub eax,733333333
+            jbe L_apply
+            xor edx,edx
+            mov ecx,733333333
+            div ecx
+            lea ecx,[eax+1]
+          L_apply:
+            mov edx,[esp]
+            imul edx,ecx
+            imul edi,edx
+            mov [ebp-0x38],edi
+            pop edx
+            pop ecx
+            pop eax
+            ret""" % dict(LAST=LAST, DIRV=DIRV, HOLD=HOLD)
+        place(ACC, asm(acc, ACC), 'hold accel')
+        patch(0x5E5F15, bytes.fromhex('0faffa897dc8'), asm('call 0x%X' % ACC, 0x5E5F15) + b'\x90', 'hold accel hook')
+
+    if stick:
+        # ---- Left-stick diagonal fix (DS4 / adapters whose gate is not fully circular) ----
+        # The pad fillers (93AA2 and 93E51) store the left stick as slot0 = X, slot1 = -Y (-128..127).
+        # After the Y store a radial boost is applied: inside KNEE nothing changes (walking stays precise),
+        # between KNEE and FULL the magnitude is stretched so ~105/127 reads as 127, and >=127 is untouched
+        # (a real Xbox pad is unaffected).  Direction is preserved.
+        CMN, STA, STB = 0x5EC749, 0x5EC890, 0x5EC8A8
+        KC = 0x5EC8C0
+        def _nc(t): return '\n'.join(l for l in t.split('\n') if not l.strip().startswith(';'))
+        def cmx(a):
+            Kc = a['STKC']
+            return _nc("""
+            push ecx
+            push edx
+            sub esp,0x70
+            movups [esp],xmm0
+            movups [esp+0x10],xmm1
+            movups [esp+0x20],xmm2
+            movups [esp+0x30],xmm3
+            movups [esp+0x40],xmm4
+            movups [esp+0x50],xmm5
+            movups [esp+0x60],xmm6
+            test byte ptr [0x%(FL)X],8
+            je L_done
+            movsx ecx,word ptr [eax]
+            movsx edx,word ptr [eax+2]
+            cvtsi2ss xmm0,ecx
+            cvtsi2ss xmm1,edx
+            movaps xmm2,xmm0
+            mulss xmm2,xmm2
+            movaps xmm3,xmm1
+            mulss xmm3,xmm3
+            addss xmm2,xmm3
+            sqrtss xmm2,xmm2
+            comiss xmm2,[0x%(K)X]
+            jbe L_done
+            comiss xmm2,[0x%(F)X]
+            jae L_s2
+            ; stage 1: stretch a weak gate so the rim reads full
+            movaps xmm3,xmm2
+            subss xmm3,[0x%(K)X]
+            mulss xmm3,[0x%(G)X]
+            addss xmm3,[0x%(K)X]
+            minss xmm3,[0x%(F)X]
+            movaps xmm4,xmm3
+            divss xmm4,xmm2
+            mulss xmm0,xmm4
+            mulss xmm1,xmm4
+            movaps xmm2,xmm3
+          L_s2:
+            ; stage 2: near the rim push the dominant axis to full (circular gate -> square gate), so a
+            ; DualShock-style diagonal (~90,90) reaches 127 on both axes
+            movaps xmm3,xmm2
+            divss xmm3,[0x%(F)X]
+            subss xmm3,[0x%(R0)X]
+            xorps xmm4,xmm4
+            comiss xmm3,xmm4
+            jbe L_store
+            mulss xmm3,[0x%(IW)X]
+            minss xmm3,[0x%(ONE)X]
+            movaps xmm4,xmm0
+            mulss xmm4,[0x%(NEG)X]
+            maxss xmm4,xmm0
+            movaps xmm5,xmm1
+            mulss xmm5,[0x%(NEG)X]
+            maxss xmm5,xmm1
+            maxss xmm4,xmm5
+            comiss xmm4,[0x%(F)X]
+            jae L_store
+            movss xmm6,[0x%(F)X]
+            divss xmm6,xmm4
+            subss xmm6,[0x%(ONE)X]
+            mulss xmm6,xmm3
+            addss xmm6,[0x%(ONE)X]
+            mulss xmm0,xmm6
+            mulss xmm1,xmm6
+            minss xmm0,[0x%(F)X]
+            minss xmm1,[0x%(F)X]
+            maxss xmm0,[0x%(NF)X]
+            maxss xmm1,[0x%(NF)X]
+          L_store:
+            cvtss2si ecx,xmm0
+            cvtss2si edx,xmm1
+            mov [eax],cx
+            mov [eax+2],dx
+          L_done:
+            movups xmm0,[esp]
+            movups xmm1,[esp+0x10]
+            movups xmm2,[esp+0x20]
+            movups xmm3,[esp+0x30]
+            movups xmm4,[esp+0x40]
+            movups xmm5,[esp+0x50]
+            movups xmm6,[esp+0x60]
+            add esp,0x70
+            pop edx
+            pop ecx
+            ret""" % dict(K=Kc, F=Kc + 4, G=Kc + 8, R0=Kc + 12, IW=Kc + 16, ONE=Kc + 20, NEG=Kc + 24, NF=Kc + 28, FL=FLG))
+        def dzf(a):   # 0x189FE1: the pad code uses a 0.6 dead zone until every stick direction has been pushed past 0.6
+            # ("calibration"), then 0.25.  With Deadzone Fix on, always use the calibrated dead zone (no warm-up).
+            return ('test byte ptr [0x%X],8\njne L_b\nmovss xmm1,[0x3D0184]\nL_b:\njmp 0x189FE9' % FLG)
+        STK_DEFER = True
+        place(STA, asm('mov [edi+0x1a],ax ; lea eax,[edi+0x18] ; call 0x%X ; jmp 0x18928B' % CMN, STA), 'stick stub A')
+        place(STB, asm('mov [ebx+0x1a],ax ; lea eax,[ebx+0x18] ; call 0x%X ; jmp 0x189B3D' % CMN, STB), 'stick stub B')
+        tpatch(0x93AA2, bytes.fromhex('6689471a' 'e8') + asm('call 0x18928B', 0x93AA6)[1:], asm('call 0x%X' % STA, 0x93AA2) + b'\x90' * 4, 'stick hook A')
+        tpatch(0x93E51, bytes.fromhex('66894 31a'.replace(' ', '') + 'e8') + asm('call 0x189B3D', 0x93E55)[1:], asm('call 0x%X' % STB, 0x93E51) + b'\x90' * 4, 'stick hook B')
+
+    if case:
+        import re as _re
+        skip = ('Mode=', 'Routes=', 'Error=', '.ini', '.img', '.dir', 'CrystalHD', 'CrystalMatches', 'D:', 'models',
+                'anim', 'RT move', '.xbe')
+        n_case = 0
+        for lo, hi in ((0x5DA1E0, 0x5DB200), (0x5DCC00, 0x5DCDB0), (0x5E8D00, 0x5E9100)):
+            region = bytes(d[off(lo):off(hi)])
+            for mt in _re.finditer(rb"[A-Za-z0-9 :/&,'.\-]{3,}\x00", region):
+                t = mt.group()[:-1]
+                if b'R' not in t or any(k.encode() in t for k in skip) or t == b'TIME':
+                    continue
+                o = off(lo) + mt.start()
+                d[o:o + len(t)] = t.replace(b'R', b'r')
+                n_case += 1
+        assert n_case > 15, n_case
+        print('case fix: %d strings changed' % n_case)
+
+
+    # ====================================================================================
+    # Options block in CrystalHD.ini, loader / saver, Crystal Config rows, boot hook
+    # ====================================================================================
+    TPL_TXT = (b'[Crystal]\r\n'
+               b'; Frame rate. 0 = 30 FPS (stock), 1 = 60 FPS.\r\n'
+               b'; Also set in Crystal Config > Frame Rate.\r\n'
+               b'Fps60=0\r\n'
+               b'; Camera mode. 0 = Vanilla (stock right-stick aim),\r\n'
+               b'; 1 = Modern (free orbit camera, no pseudo first-person look).\r\n'
+               b'ModernCamera=1\r\n'.replace(b'=1', b'=0') +
+               b'; Modern camera turn speed in percent: 030 to 270, steps of 10.\r\n'
+               b'; 100 = normal. Also set in Crystal Config > Camera Speed.\r\n'
+               b'CameraSpeed=100\r\n'
+               b'; Modern camera follow while you move: 01 (loose) to 10 (tight).\r\n'
+               b'CameraFollow=04\r\n'
+               b'; Field of view for normal play: 70 (stock) to 90.\r\n'
+               b'Fov=70\r\n'
+               b'; Motion trails. 0 = off, 1 = on. Also set in Crystal Config > Trails.\r\n'
+               b'Trails=1\r\n'
+               b'; Deadzone fix. 1 = stretch weak diagonal stick input and use the\r\n'
+               b'; calibrated dead zone from the start so pads that cannot reach full\r\n'
+               b'; diagonal (DualShock 4 etc.) run instead of walk. Also set in Crystal Config.\r\n'
+               b'DeadzoneFix=1\r\n')
+    LEN = len(TPL_TXT)
+    assert LEN <= 0x3B0
+    D_FPS = TPL_TXT.index(b'Fps60=') + 6
+    D_CAM = TPL_TXT.index(b'ModernCamera=') + 13
+    D_SP = TPL_TXT.index(b'CameraSpeed=') + 12
+    D_STK = TPL_TXT.index(b'DeadzoneFix=') + 12
+    D_TRL = TPL_TXT.index(b'Trails=') + 7
+    D_FOL = TPL_TXT.index(b'CameraFollow=') + 13
+    D_FOV = TPL_TXT.index(b'\nFov=') + 5
+    BUF = 0x420           # [ebp-BUF] = block buffer in LOADOPT / SAVEOPT
+
+    ZERO0 = ('xor eax,eax\nmov [ebp-0x24],eax\nmov [ebp-0x20],eax\nmov [ebp-0x1C],eax\n'
+            'mov dword ptr [ebp-0x30],0x110010\nmov dword ptr [ebp-0x2C],0x5EC2D4\n'
+            'mov dword ptr [ebp-0x3C],0xFFFFFFFD\nlea eax,[ebp-0x30]\nmov [ebp-0x38],eax\n'
+            'mov dword ptr [ebp-0x34],0x40\n')
+
+    def Z(a):   # NT object attributes zeroing + ANSI_STRING for the stock path T:\\CrystalHD.ini
+        return ZERO0
+
+    def open_call(access, share, attr, disp, opts):
+        return ('push 0x%X\npush %d\npush %d\npush 0x%X\npush 0\nlea eax,[ebp-0x20]\npush eax\nlea eax,[ebp-0x3C]\npush eax\n'
+                'push 0x%X\nlea eax,[ebp-0x24]\npush eax\ncall dword ptr [0x28DF68]\nor eax,[ebp-0x20]\njne L_fail\n'
+                'mov ebx,[ebp-0x24]\ntest ebx,ebx\nje L_fail\n') % (opts, disp, share, attr, access)
+
+    KEYLIST = [(b'Fps60=', 'bool', 2, 1), (b'ModernCamera=', 'bool', 4, 2), (b'DeadzoneFix=', 'bool', 8, 4), (b'CameraSpeed=', 'spd', 0, 8), (b'Trails=', 'bool', 16, 16), (b'CameraFollow=', 'num', (FOLB, 1, 10), 32), (b'Fov=', 'num', (FOVB, 70, 90), 64)]
+    KEYS_BLOB = b''.join(k + b'\0' for k, *_ in KEYLIST)
+    KEY_OFF = {}
+    _o = 0
+    for k, *_ in KEYLIST:
+        KEY_OFF[k] = _o; _o += len(k) + 1
+
+    def loadopt(a):
+        CAP = 0x3C0
+        t = ('push ebp\nmov ebp,esp\npush ebx\npush esi\npush edi\nsub esp,0x%X\n' % (BUF + 0x14)
+             + 'mov byte ptr [0x%X],0x1E\nmov byte ptr [0x%X],10\n' % (FLG, SPDB)
+             + 'mov byte ptr [0x%X],70\nmov byte ptr [0x%X],4\n' % (FOVB, FOLB)) + Z(a) \
+            + open_call(0x80100000, 1, 0x80, 1, 0x60)
+        t += 'mov dword ptr [ebp-0x48],0\n'
+        t += ('L_rd:\ncmp dword ptr [ebp-0x48],%d\njae L_done\npush 0\npush 1\nmov eax,[ebp-0x24]\nmov ecx,[ebp-0x48]\n'
+              'lea edx,[ebp+ecx-%d]\nadd ecx,%d\ncall 0x5DECDB\nadd esp,8\nand eax,1\nje L_done\ninc dword ptr [ebp-0x48]\njmp L_rd\n'
+              'L_done:\npush dword ptr [ebp-0x24]\ncall dword ptr [0x28DF6C]\n') % (CAP, BUF, INI_OFS)
+        t += 'lea esi,[ebp-%d]\nmov edi,esi\nadd edi,[ebp-0x48]\nmov dword ptr [ebp-0x4C],0\nL_line:\ncmp esi,edi\njae L_fail\n' % BUF
+        for i, (k, kind, bit, seen) in enumerate(KEYLIST):
+            n = 'K%d' % i
+            t += ('mov ebx,esi\nxor ecx,ecx\nL_%sc:\nmov al,[ecx+0x%X]\ntest al,al\nje L_%sm\ncmp ebx,edi\njae L_%sx\ncmp al,[ebx]\njne L_%sx\n'
+                  'inc ebx\ninc ecx\njmp L_%sc\nL_%sm:\ntest dword ptr [ebp-0x4C],%d\njne L_skip\n') % (n, a['KEYS'] + KEY_OFF[k], n, n, n, n, n, seen)
+            t += 'L_%ss:\ncmp ebx,edi\njae L_skip\ncmp byte ptr [ebx],0x20\njne L_%sv\ninc ebx\njmp L_%ss\nL_%sv:\n' % (n, n, n, n)
+            if kind == 'bool':
+                t += ('movzx eax,byte ptr [ebx]\nsub eax,0x30\ncmp eax,1\nja L_skip\nlea edx,[ebx+1]\ncmp edx,edi\njae L_%sk\n'
+                      'movzx ecx,byte ptr [edx]\nsub ecx,0x30\ncmp ecx,9\njbe L_skip\nL_%sk:\n'
+                      'or dword ptr [ebp-0x4C],%d\nand byte ptr [0x%X],%d\nshl eax,%d\nor [0x%X],al\njmp L_skip\nL_%sx:\n') % (
+                          n, n, seen, FLG, 0xFF ^ (1 << (bit.bit_length() - 1)), bit.bit_length() - 1, FLG, n)
+            elif kind == 'num':   # plain decimal stored in a byte, rejected when out of range
+                dst, lo, hi = bit
+                t += ('xor eax,eax\nxor ecx,ecx\nL_%sd:\ncmp ebx,edi\njae L_%sn\nmovzx edx,byte ptr [ebx]\nsub edx,0x30\ncmp edx,9\nja L_%sn\n'
+                      'imul eax,eax,10\nadd eax,edx\ninc ebx\ninc ecx\ncmp ecx,4\njb L_%sd\nL_%sn:\n'
+                      'test ecx,ecx\nje L_skip\ncmp ecx,3\nja L_skip\ncmp eax,%d\njb L_skip\ncmp eax,%d\nja L_skip\n'
+                      'mov byte ptr [0x%X],al\nor dword ptr [ebp-0x4C],%d\njmp L_skip\nL_%sx:\n') % (n, n, n, n, n, lo, hi, dst, seen, n)
+            else:
+                t += ('xor eax,eax\nxor ecx,ecx\nL_%sd:\ncmp ebx,edi\njae L_%sn\nmovzx edx,byte ptr [ebx]\nsub edx,0x30\ncmp edx,9\nja L_%sn\n'
+                      'imul eax,eax,10\nadd eax,edx\ninc ebx\ninc ecx\ncmp ecx,4\njb L_%sd\nL_%sn:\n'
+                      'test ecx,ecx\nje L_skip\ncmp ecx,3\nja L_skip\nxor edx,edx\nmov ecx,10\ndiv ecx\ncmp eax,3\njb L_skip\ncmp eax,27\nja L_skip\n'
+                      'mov byte ptr [0x%X],al\nor dword ptr [ebp-0x4C],%d\njmp L_skip\nL_%sx:\n') % (n, n, n, n, n, SPDB, seen, n)
+        t += 'L_skip:\ncmp esi,edi\njae L_fail\ncmp byte ptr [esi],0x0A\nlea esi,[esi+1]\njne L_skip\njmp L_line\n'
+        t += 'L_fail:\nadd esp,0x%X\npop edi\npop esi\npop ebx\npop ebp\nret' % (BUF + 0x14)
+        return t
+
+    def saveopt(a):
+        return '''
+            push ebp
+            mov ebp,esp
+            push ebx
+            push esi
+            push edi
+            sub esp,0x434
+            xor ebx,ebx
+            lea edi,[ebp-%(BUF)d]
+            mov esi,0x%(TPL)X
+            mov ecx,%(LEN)d
+            rep movsb
+            mov al,[0x%(FLG)X]
+            mov dl,al
+            shr dl,1
+            and dl,1
+            add dl,0x30
+            mov [ebp-%(BUF)d+%(DF)d],dl
+            mov dl,al
+            shr dl,2
+            and dl,1
+            add dl,0x30
+            mov [ebp-%(BUF)d+%(DC)d],dl
+            shr al,3
+            and al,1
+            add al,0x30
+            mov [ebp-%(BUF)d+%(DK)d],al
+            mov al,[0x%(FLG)X]
+            shr al,4
+            and al,1
+            add al,0x30
+            mov [ebp-%(BUF)d+%(DT)d],al
+            movzx eax,byte ptr [0x%(SPDB)X]
+            xor edx,edx
+            mov ecx,10
+            div ecx
+            add al,0x30
+            mov [ebp-%(BUF)d+%(DS)d],al
+            add dl,0x30
+            mov [ebp-%(BUF)d+%(DS1)d],dl
+            movzx eax,byte ptr [0x%(FOLB)X]
+            xor edx,edx
+            div ecx
+            add al,0x30
+            mov [ebp-%(BUF)d+%(DFL)d],al
+            add dl,0x30
+            mov [ebp-%(BUF)d+%(DFL1)d],dl
+            movzx eax,byte ptr [0x%(FOVB)X]
+            xor edx,edx
+            div ecx
+            add al,0x30
+            mov [ebp-%(BUF)d+%(DFV)d],al
+            add dl,0x30
+            mov [ebp-%(BUF)d+%(DFV1)d],dl
+            ''' % dict(FOLB=FOLB, FOVB=FOVB, DFL=D_FOL, DFL1=D_FOL + 1, DFV=D_FOV, DFV1=D_FOV + 1, LEN=LEN, BUF=BUF, TPL=a['TPL'], FLG=FLG, SPDB=SPDB, DF=D_FPS, DC=D_CAM, DK=D_STK, DS=D_SP, DS1=D_SP + 1, DT=D_TRL) \
+            + Z(a) + open_call(0xC0100080, 0, 0x80, 3, 0x62) + '''
+            mov dword ptr [ebp-0x44],1
+            mov dword ptr [ebp-0x50],0
+          L_fill:
+            cmp dword ptr [ebp-0x50],8
+            jae L_filled
+            mov eax,[ebp-0x50]
+            xor ecx,ecx
+            test eax,eax
+            je L_s1
+            mov ecx,[eax*4+0x5EA080]
+          L_s1:
+            mov [ebp-0x54],ecx
+            mov edx,[eax*4+0x5EA084]
+            sub edx,ecx
+            mov [ebp-0x58],edx
+            push 0
+            push 1
+            mov eax,ebx
+            mov ecx,[ebp-0x54]
+            lea edx,[ebp-0x5C]
+            call 0x5DECDB
+            add esp,8
+            and eax,1
+            jne L_have
+            mov eax,[ebp-0x50]
+            push 1
+            push dword ptr [ebp-0x58]
+            mov edx,[eax*4+0x5EA0C0]
+            mov eax,ebx
+            mov ecx,[ebp-0x54]
+            call 0x5DECDB
+            add esp,8
+            and eax,1
+            and [ebp-0x44],eax
+          L_have:
+            inc dword ptr [ebp-0x50]
+            jmp L_fill
+          L_filled:
+            push 0
+            push 1
+            mov eax,ebx
+            mov ecx,0x1F70
+            lea edx,[ebp-0x5C]
+            call 0x5DECDB
+            add esp,8
+            and eax,1
+            jne L_hastr
+            push 1
+            push 58
+            mov edx,0x%(TRLR)X
+            mov eax,ebx
+            mov ecx,0x1F70
+            call 0x5DECDB
+            add esp,8
+            and eax,1
+            and [ebp-0x44],eax
+          L_hastr:
+            push 1
+            push %(LEN)d
+            mov eax,ebx
+            mov ecx,%(OFS)d
+            lea edx,[ebp-%(BUF)d]
+            call 0x5DECDB
+            add esp,8
+            mov esi,eax
+            push ebx
+            call dword ptr [0x28DF6C]
+            test eax,eax
+            jne L_fail
+            and esi,1
+            and esi,[ebp-0x44]
+            mov eax,esi
+            jmp L_end
+          L_fail:
+            xor eax,eax
+          L_end:
+            add esp,0x434
+            pop edi
+            pop esi
+            pop ebx
+            pop ebp
+            ret''' % dict(LEN=LEN, OFS=INI_OFS, BUF=BUF, TRLR=a['TRLR'])
+
+    def toggle(bit):
+        def f(a):
+            return '''
+            push ebp
+            mov ebp,esp
+            xor byte ptr [0x%(F)X],%(b)d
+            call 0x%(S)X
+            mov dword ptr [0x5D4FF4],eax
+            test eax,eax
+            jne L_ok
+            xor byte ptr [0x%(F)X],%(b)d
+          L_ok:
+            pop ebp
+            ret''' % dict(F=FLG, b=bit, S=a['SAVE'])
+        return f
+
+    SND = 'push 0xac\nxor eax,eax\ncall 0x2E5AC\n'
+    def togt(a):   # Trails: stock global + mirror, persisted in CrystalHD.ini (FLG bit 4)
+        return ('push ebp\nmov ebp,esp\nxor byte ptr [0x%X],0x10\nmov al,[0x%X]\nshr al,4\nand al,1\n'
+                'mov byte ptr [0x2C5258],al\nmov byte ptr [0x5A4BF1],al\ncall 0x%X\nmov dword ptr [0x5D4FF4],eax\n' % (FLG, FLG, a['SAVE'])
+                + SND + 'pop ebp\nret')
+    def togs(a):   # Subtitles: settings object byte +0x74 and its mirror
+        return ('xor byte ptr [0x5A4BDC],1\nmov al,[0x5A4BDC]\nmov byte ptr [0x440E90],al\n' + SND + 'ret')
+    def togh(a):   # HUD mode: global used by the renderer and the object mirror
+        return ('xor byte ptr [0x440E7A],1\nmov al,[0x440E7A]\nmov byte ptr [0x5A4BF8],al\n' + SND + 'ret')
+    def tapply(a): # settings-load stub: trails come from the INI flag instead of the saved setting
+        return ('mov al,[0x%X]\nshr al,4\nand al,1\nmov byte ptr [0x2C5258],al\nmov byte ptr [0x5A4BF1],al\njmp 0x1837F9' % FLG)
+    DSP = ''.join(c + '\0' for c in 'display').encode('latin1') + b'\0\0'
+    def mytxt(a):  # stock text draw (0x1A8E4B): rename the Display page title
+        return ('pushfd\npushad\nmov esi,[esp+0x2C]\ntest esi,esi\nje L_out\nmov edi,0x%X\nmov ecx,8\n'
+                'L_c:\nmovzx eax,word ptr [esi]\nmovzx edx,word ptr [edi]\ncmp eax,0x41\njb L_f\ncmp eax,0x5A\nja L_f\nor eax,0x20\n'
+                'L_f:\ncmp eax,edx\njne L_out\nadd esi,2\nadd edi,2\ndec ecx\njne L_c\nmov dword ptr [esp+0x2C],0x%X\n'
+                'L_out:\npopad\npopfd\njmp 0x5D506A' % (a['U_DSP'], a['U_CC']))
+    def spd(a):
+        return '''
+            push ebp
+            mov ebp,esp
+            push ebx
+            movzx ebx,byte ptr [0x%(SP)X]
+            mov eax,ebx
+            cmp dword ptr [ebp+8],2
+            je L_prev
+            inc eax
+            cmp eax,27
+            jbe L_set
+            mov eax,3
+            jmp L_set
+          L_prev:
+            dec eax
+            cmp eax,3
+            jge L_set
+            mov eax,27
+          L_set:
+            mov byte ptr [0x%(SP)X],al
+            call 0x%(S)X
+            mov dword ptr [0x5D4FF4],eax
+            test eax,eax
+            jne L_ok
+            mov byte ptr [0x%(SP)X],bl
+          L_ok:
+            pop ebx
+            pop ebp
+            ret''' % dict(SP=SPDB, S=a['SAVE'])
+
+    def spdstr(a):
+        return '''
+            push ecx
+            push edx
+            movzx eax,byte ptr [0x%(SP)X]
+            xor edx,edx
+            mov ecx,10
+            div ecx
+            add al,0x30
+            mov byte ptr [0x%(B)X],al
+            mov byte ptr [0x%(B1)X],0x2E
+            add dl,0x30
+            mov byte ptr [0x%(B2)X],dl
+            mov byte ptr [0x%(B3)X],0x78
+            mov byte ptr [0x%(B4)X],0
+            mov eax,0x%(B)X
+            pop edx
+            pop ecx
+            ret''' % dict(SP=SPDB, B=SBUF, B1=SBUF + 1, B2=SBUF + 2, B3=SBUF + 3, B4=SBUF + 4)
+
+    def stepper(mem, lo, hi, step):   # left = down, right / A = up, wraps; revert if the ini could not be saved
+        def f(a):
+            return '''
+            push ebp
+            mov ebp,esp
+            push ebx
+            movzx ebx,byte ptr [0x%(M)X]
+            mov eax,ebx
+            cmp dword ptr [ebp+8],2
+            je L_prev
+            add eax,%(ST)d
+            cmp eax,%(HI)d
+            jle L_set
+            mov eax,%(LO)d
+            jmp L_set
+          L_prev:
+            sub eax,%(ST)d
+            cmp eax,%(LO)d
+            jge L_set
+            mov eax,%(HI)d
+          L_set:
+            mov byte ptr [0x%(M)X],al
+            call 0x%(S)X
+            mov dword ptr [0x5D4FF4],eax
+            test eax,eax
+            jne L_ok
+            mov byte ptr [0x%(M)X],bl
+          L_ok:
+            pop ebx
+            pop ebp
+            ret''' % dict(M=mem, LO=lo, HI=hi, ST=step, S=a['SAVE'])
+        return f
+    def numstr(a):   # eax = 0..99 -> text
+        return ('push ecx\npush edx\nxor edx,edx\nmov ecx,10\ndiv ecx\ntest al,al\nje L_one\n'
+                'add al,0x30\nmov byte ptr [0x%X],al\nadd dl,0x30\nmov byte ptr [0x%X],dl\nmov byte ptr [0x%X],0\njmp L_r\n'
+                'L_one:\nadd dl,0x30\nmov byte ptr [0x%X],dl\nmov byte ptr [0x%X],0\n'
+                'L_r:\nmov eax,0x%X\npop edx\npop ecx\nret') % (SBUF, SBUF + 1, SBUF + 2, SBUF, SBUF + 1, SBUF)
+    def fovx(a):   # common exit of the camera dispatcher (ebx = CCam*): replaces "lea esi,[ebx+0x174]"
+        # Widen only the normal gameplay cameras (on foot 4, cars 3 and 18, boats 22) and only when the game set its standard 70,
+        # so aiming, sniper scopes, first person and cutscenes keep their own framing.
+        return '''
+            movzx eax,word ptr [ebx+0xc]
+            cmp eax,4
+            je L_m
+            cmp eax,3
+            je L_m
+            cmp eax,18
+            je L_m
+            cmp eax,22
+            jne L_done
+          L_m:
+            cmp dword ptr [ebx+0xb4],0x428c0000
+            jne L_done
+            movzx eax,byte ptr [0x%X]
+            cmp eax,70
+            jbe L_done
+            cvtsi2ss xmm0,eax
+            movss dword ptr [ebx+0xb4],xmm0
+          L_done:
+            lea esi,[ebx+0x174]
+            jmp 0x73102''' % FOVB
+
+    # ---- row -> action mapper, label, value, handler ----
+    IDS = [12, 13, 14, 15, 4, 5, 6, 7, 8, 9, 16, 17, 10, 11, 2]
+
+    def mapper(a):
+        m = ''.join('cmp edx,%d ; je r%d\n' % (i + 1, k) for i, k in enumerate(IDS))
+        return m + 'xor eax,eax ; ret\n' + ''.join('r%d: mov eax,%d ; ret\n' % (k, k) for k in IDS)
+
+    def label(a):
+        s = ''
+        for rid, nm in ((15, 'S_HUD'), (14, 'S_SUB'), (13, 'S_TRL'), (12, 'S_BRT'), (11, 'S_RST'), (10, 'S_STK'), (17, 'S_FOV'), (16, 'S_FOL'), (9, 'S_SPD'), (8, 'S_CAM'), (7, 'S_FPS')):
+            s += 'cmp eax,%d ; jne n%d\nmov eax,0x%X ; jmp 0x5D8615\nn%d:\n' % (rid, rid, a[nm], rid)
+        return s + 'cmp eax,6 ; jne 0x5DCBFB\njmp 0x5DCBF1'
+
+    def value(a):
+        s = 'cmp eax,11 ; jne n11\njmp 0x5D9BD8\nn11:\n'
+        s += 'cmp eax,12 ; jne n12\nmov eax,dword ptr [0x5A4BE0]\nshr eax,5\ncmp eax,8\njbe okb\nmov eax,8\nokb: add al,0x30\nmov byte ptr [0x%X],al\nmov byte ptr [0x%X],0x2F\nmov byte ptr [0x%X],0x38\nmov byte ptr [0x%X],0\nmov eax,0x%X\njmp 0x5D9BD3\nn12:\n' % (SBUF, SBUF + 1, SBUF + 2, SBUF + 3, SBUF)
+        for rid, mem in ((13, '0x2C5258'), (14, '0x5A4BDC'), (15, '0x440E7A')):
+            s += 'cmp eax,%d ; jne n%d\nmov eax,0x%X\ncmp byte ptr [%s],0\nje 0x5D9BD3\nmov eax,0x%X ; jmp 0x5D9BD3\nn%d:\n' % (rid, rid, a['S_OFF'], mem, a['S_ON'], rid)
+        s += 'cmp eax,10 ; jne n10\nmov eax,0x%X\ntest byte ptr [0x%X],8\nje 0x5D9BD3\nmov eax,0x%X ; jmp 0x5D9BD3\nn10:\n' % (a['S_OFF'], FLG, a['S_ON'])
+        s += 'cmp eax,9 ; jne n9\ncall 0x%X\njmp 0x5D9BD3\nn9:\n' % a['SPDSTR']
+        for rid, mem in ((16, FOLB), (17, FOVB)):
+            s += 'cmp eax,%d ; jne n%d\nmovzx eax,byte ptr [0x%X]\ncall 0x%X\njmp 0x5D9BD3\nn%d:\n' % (rid, rid, mem, a['NUMSTR'], rid)
+        s += 'cmp eax,8 ; jne n8\nmov eax,0x%X\ntest byte ptr [0x%X],4\nje 0x5D9BD3\nmov eax,0x%X ; jmp 0x5D9BD3\nn8:\n' % (a['S_VAN'], FLG, a['S_MOD'])
+        s += 'cmp eax,7 ; jne n7\nmov eax,0x%X\ntest byte ptr [0x%X],2\nje 0x5D9BD3\nmov eax,0x%X ; jmp 0x5D9BD3\nn7:\n' % (a['S_30'], FLG, a['S_60'])
+        return s + 'cmp eax,6 ; je 0x5DE7A0\njmp 0x5DCC4B'
+
+    def handler(a):
+        s = 'cmp eax,11 ; jne n11\ncmp dword ptr [ebp+0xC],4 ; jne 0x5D86D6\ncall 0x5E0B75\njmp 0x5D86D6\nn11:\n'
+        s += ('cmp eax,12 ; jne n12\ncmp dword ptr [ebp+0xC],2 ; jb 0x5D86D6\ncmp dword ptr [ebp+0xC],4 ; ja 0x5D86D6\npushad\n'
+              'mov esi,0x5A4B68\nmov eax,dword ptr [esi+0x78]\ncmp dword ptr [ebp+0xC],2 ; jne binc\nsub eax,0x20 ; jns bset\nxor eax,eax ; jmp bset\n'
+              'binc: add eax,0x20\ncmp eax,0x100 ; jbe bset\nmov eax,0x100\nbset: mov dword ptr [esi+0x78],eax\n'
+              'push 0xac\nxor eax,eax\ncall 0x2E5AC\nmov ecx,dword ptr [esi+0x78]\ncall 0x183A0D\npopad\njmp 0x5D86D6\nn12:\n')
+        for rid, fn in ((13, 'TOGT'), (14, 'TOGS'), (15, 'TOGH')):
+            s += 'cmp eax,%d ; jne n%d\ncmp dword ptr [ebp+0xC],2 ; jb 0x5D86D6\ncmp dword ptr [ebp+0xC],4 ; ja 0x5D86D6\npushad\ncall 0x%X\npopad\njmp 0x5D86D6\nn%d:\n' % (rid, rid, a[fn], rid)
+        for rid, fn in ((16, 'FOLSTEP'), (17, 'FOVSTEP')):
+            s += 'cmp eax,%d ; jne n%d\ncmp dword ptr [ebp+0xC],2 ; jb 0x5D86D6\ncmp dword ptr [ebp+0xC],4 ; ja 0x5D86D6\npush dword ptr [ebp+0xC]\ncall 0x%X\nadd esp,4\njmp 0x5D86D6\nn%d:\n' % (rid, rid, a[fn], rid)
+        for rid, fn in ((10, 'TOG8'), (8, 'TOG4'), (7, 'TOG2')):
+            s += 'cmp eax,%d ; jne n%d\ncmp dword ptr [ebp+0xC],2 ; jb 0x5D86D6\ncmp dword ptr [ebp+0xC],4 ; ja 0x5D86D6\ncall 0x%X\njmp 0x5D86D6\nn%d:\n' % (rid, rid, a[fn], rid)
+        s += 'cmp eax,9 ; jne n9\ncmp dword ptr [ebp+0xC],2 ; jb 0x5D86D6\ncmp dword ptr [ebp+0xC],4 ; ja 0x5D86D6\npush dword ptr [ebp+0xC]\ncall 0x%X\nadd esp,4\njmp 0x5D86D6\nn9:\n' % a['SPD']
+        return s + 'cmp eax,2 ; jne 0x5DCB93\njmp 0x5DCB89'
+
+    def boot(a):
+        return '''
+            push eax ; push ecx ; push edx
+            call 0x%X
+            mov cl,[0x%X]
+            shr cl,4
+            and cl,1
+            mov byte ptr [0x2C5258],cl
+            mov byte ptr [0x5A4BF1],cl
+            test byte ptr [0x%X],2
+            pop edx ; pop ecx ; pop eax
+            je skip
+            mov dword ptr [ebp-0x24],0x80000001
+          skip: jmp 0x175208''' % (a['LOADOPT'], FLG, FLG)
+
+    def hfa(a):   # 0x5D5302: session abort bookkeeping. Code 0xD (page draw failed) must not latch,
+        # and Mod Hub must drop back to vanilla, otherwise Crystal Config can never be re-opened.
+        return ('cmp eax,0xD\njne L_s\nmov dword ptr [0x5ED020],0\njmp 0x5D5307\nL_s:\nmov dword ptr [0x5D4058],eax\njmp 0x5D5307')
+
+    def hgate(a):  # 0x5E8139: Mod Hub row, A pressed. The stock list page (mode 1) aborts its own draw check (0xD), so it is never opened.
+        # A goes to the pick/save/restart routine (0x5E7BCF -> 0x5E2C6B); with no packs installed nothing happens.
+        return ('cmp dword ptr [0x5ED004],0\nje L_no\njmp 0x5E8147\nL_no:\njmp 0x5E8220')
+
+    def bary(a):   # 0x5E7050: calibration overlay highlight bar y.  The row text is a fixed-size glyph anchored at
+        # its baseline (y = row + 4*uy), the bar is 25*uy tall from the row top.  Centre the bar on the text:
+        # y = row - 8.5*uy - 8   (uy = screen height / 480, [ebp-0x6C]).  Equal to the old y only when uy*8.5+8 == 0.
+        return ('fld dword ptr [ebp-0x6C]\nfmul dword ptr [0x%X]\nfsubr dword ptr [ebp-0xA8]\nfsub dword ptr [0x%X]\n'
+                'sub esp,4\nfstp dword ptr [esp]\njmp 0x5E7056' % (a['BARK'], a['BARK'] + 4))
+
+    # ---- first-run defaults: when the game creates a brand-new CrystalHD.ini it writes the 0x234 byte Config template only.
+    # We make it write a complete stock-layout file instead, carrying the 720p/16:9 HUD layout from hud720.ini (if present).
+    import os as _os
+    def _ro(va): return off(va)
+    _ends = [struct.unpack('<I', d[_ro(0x5EA084 + 4 * i):_ro(0x5EA084 + 4 * i) + 4])[0] for i in range(8)]
+    _ptr = [struct.unpack('<I', d[_ro(0x5EA0C0 + 4 * i):_ro(0x5EA0C0 + 4 * i) + 4])[0] for i in range(8)]
+    img = bytearray(b''.join(bytes(d[_ro(p):_ro(p) + _ends[i] - (_ends[i - 1] if i else 0)]) for i, p in enumerate(_ptr)))
+    assert len(img) == 0x1F70
+    _src = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'hud720.ini')
+    if _os.path.exists(_src):
+        import re as _r
+        txt = open(_src, 'rb').read()
+        n_set = 0
+        for m in _r.finditer(rb'\[((?:\w+_)?720p_16x9)\]\r\n((?:[A-Za-z]+=[+-]\d+\r\n)+)', txt):
+            hdr = b'[' + m.group(1) + b']\r\n'
+            at = bytes(img).find(hdr); assert at >= 0 and bytes(img).count(hdr) == 1, hdr
+            pos = at + len(hdr)
+            for ln in m.group(2).split(b'\r\n')[:-1]:
+                k, v = ln.split(b'=')
+                kb = k + b'='
+                assert bytes(img[pos:pos + len(kb)]) == kb, (hdr, k, bytes(img[pos:pos + 24]))
+                assert len(v) == len(img[pos + len(kb):img.index(b'\r', pos + len(kb))]), (hdr, k, v)
+                img[pos + len(kb):pos + len(kb) + len(v)] = v
+                pos += len(kb) + len(v) + 2; n_set += 1
+        print('first-run defaults: %d HUD values from hud720.ini' % n_set)
+    _cfg = b'[Config]\r\nMenu=1\r\nCutsceneBars=0\r\n'
+    assert bytes(img).count(_cfg) == 1, 'default [Config] header'
+    _at = bytes(img).find(_cfg) + len(_cfg) - 3
+    img[_at] = 0x31                       # adaptive cutscene bars by default
+    _blk = TPL_TXT.replace(b'Fps60=0', b'Fps60=1').replace(b'ModernCamera=0', b'ModernCamera=1')
+    assert b'Fps60=1' in _blk and b'ModernCamera=1' in _blk
+    DEFIMG = bytes(img) + b'[Launch]\r\nMod=' + b' ' * 42 + b'\r\n' + _blk
+    assert len(DEFIMG) == 0x1F70 + 58 + len(TPL_TXT)
+
+    # ---- stray dot before capital M ----
+    # Stock bug in neo\\UserInterface\\fonts\\RwFont.met: capital L's foot runs to x=113 in the atlas and the box for capital M starts at
+    # x=112, so every M also draws that scrap at its lower left.  M's own pixels start at x=117.  Move the left edge of M's box to 115 as the
+    # game loads the metrics.  Only the exact stock row is touched, so a mod pack with its own font is left alone.
+    def mfix(a):   # replaces "add esp,0x1c ; cmp eax,5" after the METRICS1 sscanf("id x0 y0 x1 y1") at 0x1A61B5
+        return """
+            add esp, 0x1c
+            cmp eax, 5
+            jne done
+            cmp dword ptr [esp+0x48], 77
+            jne done
+            cmp dword ptr [esp+0x3c], 112
+            jne done
+            cmp dword ptr [esp+0x28], 60
+            jne done
+            cmp dword ptr [esp+0x38], 134
+            jne done
+            cmp dword ptr [esp+0x24], 90
+            jne done
+            mov dword ptr [esp+0x3c], 115
+        done:
+            cmp eax, 5
+            jmp 0x1A61C1"""
+
+    items = [
+        ('TPL', TPL_TXT, 4), ('DEFIMG', DEFIMG, 4), ('TRLR', b'[Launch]\r\nMod=' + b' ' * 42 + b'\r\n', 1), ('KEYS', KEYS_BLOB, 1),
+        ('S_FPS', T(b'Frame Rate') + b'\0', 1), ('S_30', b'30 FPS\0', 1), ('S_60', b'60 FPS\0', 1),
+        ('S_EMPTY', b'Mod list empty. Place mod packs into their own folders in /modpacks/\0', 1),
+        ('S_RST', b'Restart to apply changes\0', 1), ('S_BRT', T(b'Brightness') + b'\0', 1), ('S_TRL', T(b'Trails') + b'\0', 1), ('S_SUB', T(b'Subtitles') + b'\0', 1), ('S_HUD', T(b'HUD Mode') + b'\0', 1), ('S_CAM', b'Camera Mode\0', 1), ('S_VAN', b'Vanilla\0', 1), ('S_MOD', b'Modern\0', 1),
+        ('S_SPD', b'Camera Speed\0', 1), ('S_STK', b'Deadzone Fix\0', 1), ('S_FOL', b'Camera Follow\0', 1), ('S_FOV', b'FOV\0', 1),
+        ('NUMSTR', numstr, 4), ('FOLSTEP', stepper(FOLB, 1, 10, 1), 4), ('FOVSTEP', stepper(FOVB, 70, 90, 5), 4), ('FOVX', fovx, 4), ('S_OFF', b'Off\0', 1), ('S_ON', b'On\0', 1),
+        ('LOADOPT', loadopt, 4), ('SAVE', saveopt, 4), ('TOG2', toggle(2), 4), ('TOG4', toggle(4), 4), ('TOG8', toggle(8), 4),
+        ('SPD', spd, 4), ('TOGT', togt, 4), ('TOGS', togs, 4), ('TOGH', togh, 4), ('TAPPLY', tapply, 4), ('MYTXT', mytxt, 4),
+        ('U_DSP', DSP, 2), ('U_CC', ''.join(c + '\0' for c in 'Crystal Config').encode('latin1') + b'\0\0', 2), ('SPDSTR', spdstr, 4), ('MAP', mapper, 4), ('LBL', label, 4), ('VAL', value, 4), ('HND', handler, 4),
+        ('BOOT', boot, 4), ('MFIX', mfix, 4),
+        ('HFA', hfa, 4), ('HGT', hgate, 4),
+        ('ORBX', lambda a: orb, 16),  ('BARK', struct.pack('<2f', 8.5, 8.0), 4), ('BARY', bary, 4),
+    ]
+
+    if stick:
+        items += [('STKC', struct.pack('<8f', 64.0, 127.0, 63.0 / 41.0, 0.85, 10.0, 1.0, -1.0, -128.0), 16), ('CMNX', cmx, 16), ('DZF', dzf, 4)]
+
+    def gap(n, al):
+        o, lim = off(TAIL_LO), off(TAIL_HI)
+        while o + n <= lim:
+            va = CR_VA + (o - CR_RAW)
+            if va % al == 0 and not any(d[o:o + n]):
+                return va
+            o += 1
+        raise AssertionError('no free space for %d bytes in the .crcode tail' % n)
+
+    class Dummy(dict):
+        def __missing__(self, k): return 0x601800
+    sizes = {}
+    for nm, v, al in items:
+        sizes[nm] = len(v) if isinstance(v, bytes) else len(asm(v(Dummy()), 0x601800))
+    A_ = {}
+    for nm, v, al in sorted(items, key=lambda t: -sizes[t[0]]):   # first-fit decreasing
+        va = gap(sizes[nm], al)
+        A_[nm] = va
+        o = off(va)
+        d[o:o + sizes[nm]] = b'\xA5' * sizes[nm]        # reserve (overwritten below)
+    for nm, v, al in items:
+        o = off(A_[nm]); d[o:o + sizes[nm]] = bytes(sizes[nm])
+        blob = v if isinstance(v, bytes) else asm(v(A_), A_[nm])
+        assert len(blob) == sizes[nm], nm
+        place(A_[nm], blob, nm)
+    used = sum(sizes.values())
+    print('options block: %d bytes of code/data placed, ini block %d bytes at +0x%X' % (used, LEN, INI_OFS))
+
+    # ---- hooks into the game ----
+    patch(0x5DCB32, bytes.fromhex('83fa01741e'), jmp(0x5DCB32, A_['MAP']), 'mapper hook')
+    patch(0x5DE814, bytes.fromhex('83c005'), bytes.fromhex('83c010'), 'row count')
+    patch(0x5DCBEC, bytes.fromhex('83f806750a'), jmp(0x5DCBEC, A_['LBL']), 'label hook')
+    patch(0x5DCC42, bytes.fromhex('83f806' '0f84551b0000'), jmp(0x5DCC42, A_['VAL']), 'value hook')
+    patch(0x5DCB84, bytes.fromhex('83f802750a'), jmp(0x5DCB84, A_['HND']), 'handler hook')
+    tpatch(0x1837F1, bytes.fromhex('8a4715a258522c00'), jmp(0x1837F1, A_['TAPPLY']) + b'\x90' * 3, 'trails from ini')
+    tpatch(0x1A8E4B, bytes.fromhex('e81ac24200'), b'\xe8' + struct.pack('<i', A_['MYTXT'] - (0x1A8E4B + 5)), 'display title text')
+    # ---- archive pair check: a pack's gta3.dir used to have to match the stock directory byte for byte (same length, same names in the
+    # same order, no bigger entries), so any mod that adds or reorders models was refused ("Archive pair invalid").  The pack directory is
+    # now compared with itself; the structural checks on it (entry layout, names, offsets and sizes inside the pack .img) all remain.
+    patch(0x5E331D, bytes.fromhex('8d8518f6ffff'), bytes.fromhex('8d8554f7ffff'), 'archive pair: no stock dir comparison')
+    patch(0x5DA8E1, bytes.fromhex('0f8521a9b9ff'), asm('jne 0x%X' % A_['BOOT'], 0x5DA8E1), 'boot jne')
+    patch(0x5DA8EE, bytes.fromhex('e915a9b9ff'), jmp(0x5DA8EE, A_['BOOT']), 'boot jmp')
+
+
+    # (720p default HUD values cannot live in the stock templates: they are format masks the saver validates literally)
+    tpatch(0x730FC, bytes.fromhex('8db374010000'), jmp(0x730FC, A_['FOVX']) + b'\x90', 'camera fov')
+    tpatch(0x1A61BB, bytes.fromhex('83c41c83f805'), jmp(0x1A61BB, A_['MFIX']) + b'\x90', 'font M box')
+    place(ORB, jmp(ORB, A_['ORBX']), 'orbit trampoline')
+    patch(0x5E14EB, bytes.fromhex('6834020000'), b'\x68' + struct.pack('<I', len(DEFIMG)), 'new-file default size')
+    patch(0x5E14F2, bytes.fromhex('ba60c05e00'), b'\xba' + struct.pack('<I', A_['DEFIMG']), 'new-file default image')
+    if stick:
+        place(CMN, jmp(CMN, A_['CMNX']), 'stick trampoline')
+        tpatch(0x189FE1, bytes.fromhex('f30f100d84013d00'), jmp(0x189FE1, A_['DZF']) + b'\x90' * 3, 'stick dead zone (no warm-up)')
+    # the stock reader takes the Mod Hub launch line (58 bytes at 0x1F70) as a 63 byte window; with our block behind it that must be exactly 58
+    patch(0x5E16F5, bytes.fromhex('6a3f'), bytes.fromhex('6a3a'), 'trailer window (saver)')
+    patch(0x5E22EA, bytes.fromhex('b93f000000'), bytes.fromhex('b93a000000'), 'trailer window (launch)')
+    patch(0x5E7050, bytes.fromhex('ffb558ffffff'), jmp(0x5E7050, A_['BARY']), 'calibration bar y')
+    # the hint line said 'Y move' but the page maps the right trigger (button 8) to move; make the text truthful
+    patch(0x5E7BBC, bytes.fromhex('b85e8d5e00'), b'\xb8' + struct.pack('<I', A_['S_EMPTY']), 'empty list text A')
+    patch(0x5E7F43, bytes.fromhex('b85e8d5e00'), b'\xb8' + struct.pack('<I', A_['S_EMPTY']), 'empty list text B')
+    # ---- Mod Hub: packs are file packs only. A root XBE inside a pack folder used to flag it "standalone" (A -> "Launch and end session"
+    # -> "Incompatible XBE"). The pack scanner now never reports an XBE, so every pack uses select -> save -> restart.
+    patch(0x5DF3C2, bytes.fromhex('55 89 e5'.replace(' ', '')), bytes.fromhex('31c0c3'), 'pack xbe scan off')
+    def _str(va, old, new):
+        assert len(new) <= len(old)
+        patch(va, old + b'\0', new + b'\0' * (len(old) - len(new) + 1), 'hub text %X' % va)
+    _str(0x5E8D76, b'A: Browse   Left / right: Pick', b'Left / right: pick pack')
+    _str(0x5E8CE6, b'A: Save for next restart', b'A: Select then restart')
+    _str(0x5E8D34, b'Saved - restart game', b'Selected. A: restart')
+    patch(0x5E8BE4, b'X hide   Y move\0', b'X hide  rt move\0', 'hint text 1')
+    patch(0x5E8BF4, b'Left defaults   Y move\0', b'Left defaults  rt move\0', 'hint text 2')
+
+    # ---- region / media safety (same three edits as the RadMod XBE): certificate allowed-media = any, region = all,
+    # certificate flag word 0x35C = 2, and the media check at VA 0x195AF7 (jge) becomes an unconditional jump.
+    assert bytes(d[0x220:0x228]) == bytes.fromhex('0200000001000000'), 'unexpected certificate'
+    d[0x220:0x228] = bytes.fromhex('ff010040') + struct.pack('<I', 7)
+    assert d[0x35C] == 3; d[0x35C] = 2
+    assert d[0x185AF7] == 0x7D; d[0x185AF7] = 0xEB
+    patch(0x5D5302, bytes.fromhex('a358405d00'), jmp(0x5D5302, A_['HFA']), 'abort latch fix')
+    patch(0x5E8139, bytes.fromhex('8b150cd05e00391508d05e00740f'), jmp(0x5E8139, A_['HGT']), 'mod hub empty gate')
+
+    # ---- optional diagnostic trace of the Crystal Config / Mod Hub mode machine -> T:\CrystalHD.log ----
+    if diag:
+        CNT = 0x600F50
+        LOGP = b'T:\\CrystalHD.log\0'
+        def logfn(a):
+            z = ZERO0.replace('0x5EC2D4', '0x%X' % a['LOGPATH'])
+            return ('push ebp\nmov ebp,esp\npushfd\npushad\nmov esi,ebp\nsub esp,0x100\nmov ebp,esp\nadd ebp,0xC0\n' + z + open_call(0xC0100080, 0, 0x80, 3, 0x62).replace('L_fail', 'L_lf') + """
+            cmp dword ptr [0x%(C)X],0x800
+            jae L_lf
+            mov eax,[0x%(C)X]
+            inc dword ptr [0x%(C)X]
+            mov [ebp-0x70],eax
+            lea ecx,[eax+eax*2]
+            shl ecx,3
+            mov [ebp-0x8C],ecx
+            mov edx,[esi+8]
+            mov [ebp-0x88],edx
+            mov edx,[esi+0xC]
+            mov [ebp-0x84],edx
+            mov edx,[esi+0x10]
+            mov [ebp-0x80],edx
+            mov edx,[esi+0x14]
+            mov [ebp-0x7C],edx
+            rdtsc
+            mov [ebp-0x78],eax
+            mov eax,[ebp-0x70]
+            mov [ebp-0x74],eax
+            push 1
+            push 24
+            mov eax,ebx
+            mov ecx,[ebp-0x8C]
+            lea edx,[ebp-0x88]
+            call 0x5DECDB
+            add esp,8
+            push ebx
+            call dword ptr [0x28DF6C]
+          L_lf:
+            add esp,0x100
+            popad
+            popfd
+            pop ebp
+            ret""" % dict(C=CNT))
+        # record layout written: [ebp-0x50]=tag,[-0x4C]=a,[-0x48]=b,[-0x44]=c,[-0x60]? kept contiguous below
+        def st_in(a):   # 0x5DCB6D: log event/mode/selected row, then the original cmp
+            return ('pushfd\npushad\nxor eax,eax\ntest ebx,ebx\nje L_n\nmov eax,[ebx+4]\nL_n:\npush eax\npush dword ptr [0x5ED020]\n'
+                    'push dword ptr [ebp+0xC]\npush 1\ncall 0x%X\nadd esp,16\npopad\npopfd\ncmp dword ptr [0x5ED020],0\njmp 0x5DCB74') % a['LOG']
+        def st_exit(a):  # 0x5DE7F8: call 0x5E7CCB (root Back / exit)
+            return ('pushfd\npushad\npush ebx\npush dword ptr [0x5ED020]\npush eax\npush 2\ncall 0x%X\nadd esp,16\npopad\npopfd\njmp 0x5E7CCB') % a['LOG']
+        def st_m0(a):    # 0x5E8183: mode -> 0
+            return ('mov [0x5ED020],edx\npushfd\npushad\npush dword ptr [ebp+0xC]\npush dword ptr [esi+4]\npush edx\npush 3\ncall 0x%X\nadd esp,16\npopad\npopfd\njmp 0x5E8189') % a['LOG']
+        def st_m1(a):    # 0x5E8156: mode -> 1
+            return ('mov dword ptr [0x5ED020],1\npushfd\npushad\npush dword ptr [ebp+0xC]\npush dword ptr [esi+4]\npush edx\npush 4\ncall 0x%X\nadd esp,16\npopad\npopfd\njmp 0x5E8160') % a['LOG']
+        def st_ent(a):   # 0x5D8620: page input dispatcher entry: type | busy<<16, selection, event
+            return ('pushfd\npushad\nmov ebx,[ebp+8]\nxor eax,eax\nxor ecx,ecx\nxor edx,edx\ntest ebx,ebx\nje L_e\nmov eax,[ebx]\nmov ecx,[ebx+8]\nshl ecx,16\nor eax,ecx\nmov edx,[ebx+4]\nL_e:\n'
+                    'push dword ptr [ebp+0xC]\npush edx\npush eax\npush 6\ncall 0x%X\nadd esp,16\npopad\npopfd\nmov ebx,[ebp+8]\ntest ebx,ebx\njmp 0x5D8625') % a['LOG']
+        def st_cnt(a):   # 0x5D8651: selection vs row count
+            return ('pushfd\npushad\npush eax\npush dword ptr [ebx+4]\npush dword ptr [ebx]\npush 5\ncall 0x%X\nadd esp,16\npopad\npopfd\nmov edx,[ebx+4]\ncmp edx,eax\njmp 0x5D8656') % a['LOG']
+        def st_abort(a):  # 0x5D52EB: session abort, eax = reason code
+            return ('pushfd\npushad\npush dword ptr [esp+0x24]\npush dword ptr [0x5D4058]\npush eax\npush 9\ncall 0x%X\nadd esp,16\npopad\npopfd\n'
+                    'push ebp\nmov [0x5D4050],eax\njmp 0x5D52F1') % a['LOG']
+        def st_rnd(a):    # 0x5D95F9: render function entry (page, descriptor), only while Mod Hub mode != 0
+            L = a['LOG']
+            return ('mov ebx,[ebp+8]\nmov edi,[ebp+0xC]\ncmp dword ptr [0x5ED020],0\nje L_x\ntest ebx,ebx\nje L_x\ntest edi,edi\nje L_x\n'
+                    'pushfd\npushad\n'
+                    'push dword ptr [ebx+4]\npush dword ptr [ebx]\npush ebx\npush 10\ncall 0x%(L)X\nadd esp,16\n'
+                    'push dword ptr [0x5ED020]\npush dword ptr [ebx+0xEC]\npush dword ptr [ebx+8]\npush 11\ncall 0x%(L)X\nadd esp,16\n'
+                    'push dword ptr [edi+0xC]\npush dword ptr [edi+8]\npush dword ptr [edi+4]\npush 12\ncall 0x%(L)X\nadd esp,16\n'
+                    'push dword ptr [0x5ED004]\npush dword ptr [edi+0x14]\npush dword ptr [edi+0x10]\npush 13\ncall 0x%(L)X\nadd esp,16\n'
+                    'popad\npopfd\nL_x:\njmp 0x5D95FF') % dict(L=L)
+        def st_bail(a):   # 0x5D9607: render returns 0
+            return ('cmp dword ptr [0x5ED020],0\nje L_b\npushfd\npushad\npush edx\npush esi\npush eax\npush 14\ncall 0x%X\nadd esp,16\n'
+                    'popad\npopfd\nL_b:\nxor eax,eax\njmp 0x5D9DBB') % a['LOG']
+        def st_ok(a):     # 0x5D9DB6: render returns 1
+            return ('cmp dword ptr [0x5ED020],0\nje L_o\npushfd\npushad\npush 0\npush 0\npush 0\npush 15\ncall 0x%X\nadd esp,16\n'
+                    'popad\npopfd\nL_o:\nmov eax,1\njmp 0x5D9DBB') % a['LOG']
+        def st_fin(a):    # 0x5D6A08: page draw wrapper final checks
+            L = a['LOG']
+            return ('cmp dword ptr [0x5ED020],0\nje L_f\npushfd\npushad\n'
+                    'push dword ptr [ebp-0x128]\npush dword ptr [ebp-0x130]\npush ebx\npush 16\ncall 0x%(L)X\nadd esp,16\n'
+                    'push dword ptr [ebp-0x124]\npush dword ptr [ebp-0x10]\npush dword ptr [ebp-0x118]\npush 17\ncall 0x%(L)X\nadd esp,16\n'
+                    'popad\npopfd\nL_f:\ntest ebx,ebx\nje L_z\njmp 0x5D6A10\nL_z:\njmp 0x5D66D6') % dict(L=L)
+        dit = [('DFN', st_fin, 4), ('DBL', st_bail, 4), ('DOK', st_ok, 4), ('DRN', st_rnd, 4), ('DAB', st_abort, 4), ('DEN', st_ent, 4), ('DCN', st_cnt, 4), ('LOGPATH', LOGP, 1), ('LOG', logfn, 4), ('DIN', st_in, 4), ('DEX', st_exit, 4), ('DM0', st_m0, 4), ('DM1', st_m1, 4)]
+        dsz = {nm: (len(v) if isinstance(v, bytes) else len(asm(v(Dummy()), 0x601800))) for nm, v, al in dit}
+        for nm, v, al in dit:
+            A_[nm] = gap(dsz[nm], al); o = off(A_[nm]); d[o:o + dsz[nm]] = b'\xA5' * dsz[nm]
+        for nm, v, al in dit:
+            o = off(A_[nm]); d[o:o + dsz[nm]] = bytes(dsz[nm])
+            blob = v if isinstance(v, bytes) else asm(v(A_), A_[nm])
+            assert len(blob) == dsz[nm], nm
+            place(A_[nm], blob, nm)
+        patch(0x5DCB6D, bytes.fromhex('833d20d05e0000'), jmp(0x5DCB6D, A_['DIN']) + b'\x90\x90', 'diag in')
+        patch(0x5DE7F8, bytes.fromhex('e8cee4ffff'.replace('cee4ffff', '')) if False else d[off(0x5DE7F8):off(0x5DE7F8) + 5], asm('call 0x%X' % A_['DEX'], 0x5DE7F8), 'diag exit')
+        patch(0x5E8183, bytes.fromhex('89 15 20 d0 5e 00'.replace(' ', '')), jmp(0x5E8183, A_['DM0']) + b'\x90', 'diag m0')
+        patch(0x5E8156, bytes.fromhex('c7 05 20 d0 5e 00 01 00 00 00'.replace(' ', '')), jmp(0x5E8156, A_['DM1']) + b'\x90' * 5, 'diag m1')
+        patch(0x5D8620, bytes.fromhex('8b5d0885db'), jmp(0x5D8620, A_['DEN']), 'diag entry')
+        patch(0x5D8651, bytes.fromhex('8b530439c2'), jmp(0x5D8651, A_['DCN']), 'diag count')
+        patch(0x5D95F9, bytes.fromhex('8b5d088b7d0c'), jmp(0x5D95F9, A_['DRN']), 'diag render')
+        patch(0x5D9607, bytes.fromhex('31c0e9ad070000'), jmp(0x5D9607, A_['DBL']), 'diag bail')
+        patch(0x5D9DB6, bytes.fromhex('b801000000'), jmp(0x5D9DB6, A_['DOK']), 'diag ok')
+        patch(0x5D6A08, bytes.fromhex('85db0f84c6fcffff'), jmp(0x5D6A08, A_['DFN']), 'diag final')
+        patch(0x5D52EB, bytes.fromhex('55a350405d00'), jmp(0x5D52EB, A_['DAB']), 'diag abort')
+        print('diag trace hooks installed')
+
+    # ---- section digest for .crcode ----
+    so = struct.unpack('<I', d[0x120:0x124])[0] - XBE_BASE
+    n = struct.unpack('<I', d[0x11C:0x120])[0]
+    fixed = 0
+    for i in range(n):
+        o = so + i * 56
+        na = struct.unpack('<I', d[o + 20:o + 24])[0] - XBE_BASE
+        if bytes(d[na:na + 8]) == b'.crcode\0' or bytes(d[na:na + 6]) == b'.text\0' or bytes(d[na:na + 5]) == b'.crx\0':
+            ro, rs = struct.unpack('<II', d[o + 12:o + 20])
+            d[o + 36:o + 56] = hashlib.sha1(struct.pack('<I', rs) + bytes(d[ro:ro + rs])).digest()
+            fixed += 1
+    assert fixed == 3, 'expected to re-digest .text, .crcode, .crx'
+
+
+    build.map = A_
+    return bytes(d)
+
+
+def parse_parts(parts):
+    return dict(case='case' in parts, ammo='ammo' in parts, accel='accel' in parts, stick='stick' in parts)
+
+
+if __name__ == '__main__':
+    src = open(sys.argv[1], 'rb').read()
+    parts = sys.argv[3] if len(sys.argv) > 3 else 'case,ammo,accel,stick'
+    out = build(src, diag='diag' in parts, **parse_parts(parts))
+    open(sys.argv[2], 'wb').write(out)
+    print('wrote', sys.argv[2], len(out), 'bytes')
