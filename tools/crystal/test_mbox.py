@@ -1,13 +1,6 @@
 """Run the game's own METRICS1 line loop (patched XBE) over the real stock RwFont.met and read back the glyph boxes."""
-import sys, os, struct, re, zipfile, tempfile
-_ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
-STOCK = os.path.join(_ROOT, 'source', 'Rev0', '34903733.xbe')
-_TMP = tempfile.mkdtemp()
-_Z = zipfile.ZipFile(os.path.join(_ROOT, 'source', 'Rev0', 'neo.zip'))
-def _font(name):
-    n = next(n for n in _Z.namelist() if n.lower().endswith('fonts/' + name.lower()))
-    return _Z.extract(n, _TMP)
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sys, struct, re
+sys.path.insert(0,'/tmp/x')
 from xbelib import *
 from unicorn import *
 from unicorn.x86_const import *
@@ -51,11 +44,11 @@ def run(xbe, met):
     return out
 
 if __name__ == '__main__':
-    met = _font('RwFont.met')
-    a = run(STOCK, met); b = run(sys.argv[1], met)
+    met = '/tmp/x/neo/neo/UserInterface/fonts/RwFont.met'
+    a = run('/tmp/x/stock.xbe', met); b = run(sys.argv[1], met)
     diff = {k:(a[k], b[k]) for k in a if a[k] != b[k]}
     print(len(a), 'glyphs parsed; changed:', diff)
     assert diff == {77: ((112,60,134,90,22.0), (115,60,134,90,19.0))}
-    other = run(sys.argv[1], _font('RWSFArborcrestHeavy.met'))
-    assert other == run(STOCK, _font('RWSFArborcrestHeavy.met'))
+    other = run(sys.argv[1], '/tmp/x/neo/neo/UserInterface/fonts/RWSFArborcrestHeavy.met')
+    assert other == run('/tmp/x/stock.xbe', '/tmp/x/neo/neo/UserInterface/fonts/RWSFArborcrestHeavy.met')
     print('second font unchanged: PASS')

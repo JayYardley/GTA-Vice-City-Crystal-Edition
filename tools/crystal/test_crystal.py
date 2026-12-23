@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Emulation tests for the P45 INI options block. Usage: test_crystal.py <P38.xbe> [parts]"""
-import os
 import sys, struct, hashlib
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, '.')
 import build_crystal as B
 from test_p39_fps import Emu, STACK, KERN, BASE
 from unicorn.x86_const import *
@@ -12,7 +11,7 @@ parts = sys.argv[2] if len(sys.argv) > 2 else 'case,ammo,accel,stick'
 X = B.build(P38, **B.parse_parts(parts)); A = dict(B.build.map)
 FLG, SPDB = B.FLG, B.SPDB
 _tp = A['TPL'] - 0x2E7000
-LEN = X[_tp:_tp + 900].index(b'DeadzoneFix=1\r\n') + 15
+LEN = X[_tp:_tp + 1600].index(b'DeadzoneFix=1\r\n') + 15
 TPL = bytes(X[_tp:_tp + LEN])
 def mk(fps, cam, spd, stk):
     s = TPL.replace(b'Fps60=0', b'Fps60=%d' % fps).replace(b'ModernCamera=0', b'ModernCamera=%d' % cam)
@@ -123,7 +122,7 @@ for v, s in ((10, b'1.0x'), (3, b'0.3x'), (27, b'2.7x')):
     e.w8(SPDB, v); e.call(A['SPDSTR']); a = e.reg(UC_X86_REG_EAX)
     check('SPDSTR %d' % v, bytes(e.uc.mem_read(a, 5)) == s + b'\0')
 # T6 mapper / row count / label / value / handler dispatch
-for r, want in enumerate([12, 13, 14, 15, 4, 5, 6, 7, 8, 9, 16, 17, 10, 11, 2]):
+for r, want in enumerate([12, 13, 14, 15, 4, 5, 6, 7, 8, 9, 16, 17, 18, 19, 10, 11, 2]):
     e = fresh(STOCK); e.w32(STACK + 0x1000, 1); e.w32(STACK + 0x1010, 0)
     e.call(0x5DCB12, eax=STACK + 0x1000, edx=r + 1)
     check('mapper row %d -> %d' % (r + 1, want), e.reg(UC_X86_REG_EAX) == want, str(e.reg(UC_X86_REG_EAX)))
@@ -159,7 +158,7 @@ e = fresh(STOCK[:0x234]); e.call(A['LOADOPT']); e.call(A['TOG2'])
 check('config-only file: missing stock sections filled, config kept', bytes(e.fileb[:0x1FAA]) == STOCK and len(e.fileb) == 0x1FAA + LEN)
 # T-new Camera Follow / FOV: defaults, parse, bad values, menu steps, save
 FOLB, FOVB = B.FOLB, B.FOVB
-T2 = X[_tp:_tp + 900]; T2 = bytes(T2[:T2.index(b'DeadzoneFix=1\r\n') + 15])
+T2 = TPL
 assert b'CameraFollow=06\r\n' in T2 and b'\nFov=70\r\n' in T2
 e = fresh(STOCK); e.call(A['LOADOPT']); check('defaults follow 6 / fov 70', (e.r8(FOLB), e.r8(FOVB)) == (6, 70))
 e = fresh(STOCK + T2.replace(b'CameraFollow=06', b'CameraFollow=07').replace(b'\nFov=70', b'\nFov=85')); e.call(A['LOADOPT'])

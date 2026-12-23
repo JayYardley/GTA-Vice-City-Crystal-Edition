@@ -19,6 +19,9 @@ XBE_BASE, CR_VA, CR_RAW, CR_SZ = 0x10000, 0x5D5000, 0x2EE000, 0x18000
 ks = Ks(KS_ARCH_X86, KS_MODE_32)
 FLG, SPDB, SBUF, TENTH = 0x600F40, 0x600F41, 0x600F10, 0x5ECF50
 FOVB, FOLB = 0x600F42, 0x600F43   # field of view in degrees; camera follow 1..10
+RDB, PDB = 0x600F44, 0x600F45     # render distance 100..180 percent; pedestrian density 50..200 percent
+TDB = 0x600F46                    # traffic density 50..150 percent
+MENU_VA = 0x606000                # the full-screen Crystal Config menu (crystal_menu.c) lives past the options block
 INI_OFS = 0x1FAA         # Crystal options are appended to CrystalHD.ini after the stock sections (stock size 0x1F70)
 TAIL_LO, TAIL_HI = 0x601000, 0x606000
 
@@ -28,10 +31,13 @@ def asm(code, addr):
     return bytes(enc)
 
 
-NEW_VA, NEW_SZ = 0x601000, 0x5000
+NEW_VA, NEW_SZ = 0x601000, 0x27000
+CTL_VA = 0x621000          # controller mapping (controls.c), above the radar in .crx
+DEF_VA = 0x624000          # first-run CrystalHD.ini image, at the top of .crx
+RADAR_VA = 0x60A000      # crystal radar code and art (radar.c, radar_atlas.h), in the upper part of .crx
 
 
-def add_section(d, name=b'.crx\0', size=NEW_SZ, flags=6):
+def add_section(d, name=b'.crx\0', size=NEW_SZ, flags=7):   # writable: the radar keeps a few variables here
     """Append a preloaded executable section at the end (XboxImageXploder style)."""
     so = struct.unpack('<I', d[0x120:0x124])[0] - XBE_BASE
     n = struct.unpack('<I', d[0x11C:0x120])[0]
@@ -60,6 +66,80 @@ def add_section(d, name=b'.crx\0', size=NEW_SZ, flags=6):
     d[0x11C:0x120] = struct.pack('<I', n + 1)
     soi, = struct.unpack('<I', d[0x10C:0x110]); d[0x10C:0x110] = struct.pack('<I', soi + size)
     return d
+
+
+MENU_EXTERN = dict(G_SOUND=0x2E5AC, G_BRIGHT=0x183A0D, G_DRAW_STOCK=0x5DCCEA, G_CAL_BEGIN=0x5D8046, G_CAL_ENTER=0x5DAA0F,
+                   G_IN_NONE=0x5D86D6, G_IN_RET=0x5D8A1F, G_PAD_RT=0x5D7EB4, G_PAD_NEXT=0x5D7EBC, G_PAD_DONE=0x5D7E8F, G_OPEN=0x5D8A72)
+
+
+def compile_menu(defs):
+    """crystal_menu.c -> flat binary linked at MENU_VA (needs gcc and binutils). Returns (bytes, {symbol: address})."""
+    import os, subprocess, tempfile
+    src = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'crystal_menu.c')
+    with tempfile.TemporaryDirectory() as t:
+        o, elf, out, ld = (os.path.join(t, n) for n in ('m.o', 'm.elf', 'm.bin', 'm.ld'))
+        subprocess.check_call(['gcc', '-m32', '-Os', '-ffreestanding', '-fno-pic', '-fno-pie', '-fno-stack-protector', '-fno-builtin',
+                               '-fno-asynchronous-unwind-tables', '-fno-tree-loop-distribute-patterns', '-fcf-protection=none',
+                               '-march=pentium3', '-mfpmath=387', '-mno-sse', '-mno-mmx', '-mpreferred-stack-boundary=2',
+                               '-fno-math-errno', '-Wall', '-Werror'] + ['-D%s=0x%Xu' % kv for kv in defs.items()] + ['-c', src, '-o', o])
+        open(ld, 'w').write('SECTIONS { . = 0x%X; .m : { *(.text*) *(.rodata*) *(.data*) *(.bss*) *(COMMON) } '
+                            '/DISCARD/ : { *(.note*) *(.comment) *(.eh_frame) } }\n' % MENU_VA)
+        size = subprocess.check_output(['size', '-A', o], text=True)
+        for line in size.splitlines():
+            if line.startswith(('.data', '.bss')):
+                assert int(line.split()[1]) == 0, 'the menu must have no writable data: ' + line
+        subprocess.check_call(['ld', '-m', 'elf_i386', '-T', ld, '--build-id=none', '-e', 'menu_draw_entry']
+                              + ['--defsym=%s=0x%X' % kv for kv in MENU_EXTERN.items()]
+                              + ['--defsym=%s=0x%X' % (n, CTL_VA + 5 * i) for i, n in enumerate(CTL_ENTRIES)] + [o, '-o', elf])
+        subprocess.check_call(['objcopy', '-O', 'binary', '-j', '.m', elf, out])
+        sym = {f[2]: int(f[0], 16) for f in (l.split() for l in subprocess.check_output(['nm', elf], text=True).splitlines()) if len(f) == 3}
+        return open(out, 'rb').read(), sym
+
+
+CTL_ENTRIES = ('ctl_load ctl_rows ctl_row ctl_label ctl_value ctl_changed ctl_set ctl_note ctl_reset '
+               'ctl_capture ctl_cancel ctl_busy ctl_tick ctl_write').split()
+
+
+def compile_controls(defs):
+    """controls.c -> flat binary linked at CTL_VA, variables included. Returns (bytes, {symbol: address})."""
+    import os, subprocess, tempfile, controls_gen
+    src = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'controls.c')
+    with tempfile.TemporaryDirectory() as t:
+        o, elf, out, ld = (os.path.join(t, n) for n in ('c.o', 'c.elf', 'c.bin', 'c.ld'))
+        open(os.path.join(t, 'controls_gen.h'), 'w').write(controls_gen.header())
+        subprocess.check_call(['gcc', '-m32', '-Os', '-ffreestanding', '-fno-pic', '-fno-pie', '-fno-stack-protector', '-fno-builtin',
+                               '-fno-asynchronous-unwind-tables', '-fno-tree-loop-distribute-patterns', '-fcf-protection=none',
+                               '-march=pentium3', '-mfpmath=387', '-mno-sse', '-mno-mmx', '-mpreferred-stack-boundary=2',
+                               '-fno-math-errno', '-Wall', '-Werror', '-I', t] + ['-D%s=0x%Xu' % kv for kv in defs.items()]
+                              + ['-c', src, '-o', o])
+        open(ld, 'w').write('SECTIONS { . = 0x%X; .m : { *(.entry) *(.text*) *(.rodata*) *(.data*) *(.bss*) *(COMMON) BYTE(0) } '
+                            '/DISCARD/ : { *(.note*) *(.comment) *(.eh_frame) } }\n' % CTL_VA)
+        subprocess.check_call(['ld', '-m', 'elf_i386', '-T', ld, '--build-id=none', '-e', 'ctl_entry', o, '-o', elf])
+        subprocess.check_call(['objcopy', '-O', 'binary', '-j', '.m', elf, out])
+        sym = {f[2]: int(f[0], 16) for f in (l.split() for l in subprocess.check_output(['nm', elf], text=True).splitlines()) if len(f) == 3}
+        return open(out, 'rb').read(), sym
+
+
+def compile_radar(res2):
+    """radar.c -> flat binary linked at RADAR_VA (its variables included). Returns (bytes, {symbol: address})."""
+    import os, subprocess, tempfile
+    src = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'radar.c')
+    with tempfile.TemporaryDirectory() as t:
+        o, elf, out, ld = (os.path.join(t, n) for n in ('r.o', 'r.elf', 'r.bin', 'r.ld'))
+        subprocess.check_call(['gcc', '-m32', '-Os', '-ffreestanding', '-fno-pic', '-fno-pie', '-fno-stack-protector', '-fno-builtin',
+                               '-fno-asynchronous-unwind-tables', '-fno-tree-loop-distribute-patterns', '-fcf-protection=none',
+                               '-march=pentium3', '-mfpmath=387', '-mno-sse', '-mno-mmx', '-mpreferred-stack-boundary=2',
+                               '-fno-math-errno', '-Wall', '-Werror', '-DRES2=0x%Xu' % res2, '-c', src, '-o', o])
+        open(ld, 'w').write('SECTIONS { . = 0x%X; .m : { *(.text*) *(.rodata*) *(.data*) *(.bss*) *(COMMON) BYTE(0) } '
+                            '/DISCARD/ : { *(.note*) *(.comment) *(.eh_frame) } }\n' % RADAR_VA)
+        subprocess.check_call(['ld', '-m', 'elf_i386', '-T', ld, '--build-id=none', '-e', 'radar_disc_stub',
+                               '--defsym=game_set_sprite=0x1259C0', '--defsym=game_radar_sprite=0xA1AC2',
+                               '--defsym=game_load_sprite=0x124FAF', '--defsym=game_icon_xlu=0x5ECDA0', '--defsym=game_icon_rect=0x5ECDD0',
+                               '--defsym=game_sight=0x5DC92B', '--defsym=game_arrow=0xA19B2', '--defsym=game_help_print=0x5DC7AE',
+                               '--defsym=game_draw_rect=0x1259D5', o, '-o', elf])
+        subprocess.check_call(['objcopy', '-O', 'binary', '-j', '.m', elf, out])
+        sym = {f[2]: int(f[0], 16) for f in (l.split() for l in subprocess.check_output(['nm', elf], text=True).splitlines()) if len(f) == 3}
+        return open(out, 'rb').read(), sym
 
 
 def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
@@ -127,6 +207,12 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
             pushfd
             pushad
             sub esp,0x80
+            ; ---- follow camera just (re)started (left a vehicle, helicopter, scope): no stale distance or azimuth ----
+            cmp dword ptr [0x600FA0],0
+            jne L_cont
+            mov dword ptr [0x600F94],0x43160000
+            mov dword ptr [0x%(VALID)X],0
+          L_cont:
             call 0x947B4
             movsx eax,ax
             mov [esp+0x40],eax
@@ -293,12 +379,6 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
             fld dword ptr [esp+0x1C]
             fpatan
             fstp dword ptr [esp+0x38]
-            cmp dword ptr [esp+0x50],0
-            je L_pnorm
-            movss xmm0,[esp+0x38]
-            movss [esp+0x20],xmm0
-            jmp L_pdone
-          L_pnorm:
             movss xmm0,[0x%(TH)X]
             subss xmm0,[esp+0x04]
             addss xmm0,[esp+0x38]
@@ -307,7 +387,6 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
             movss [esp+0x20],xmm0
             subss xmm0,[esp+0x38]
             movss [0x%(TH)X],xmm0
-          L_pdone:
             fld dword ptr [esp+0x0C]
             fld dword ptr [esp+0x08]
             fpatan
@@ -504,7 +583,8 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
         # so the text always follows the icon (including HUD scale / offset set in the calibration screen).
         AMMO, ISA, ISB, ADX, AGAP, AONE = 0x5ECB10, 0x5ECDA0, 0x5ECDD0, 0x5ECFD0, 0x5ECFD4, 0x5ECFD8
         ICX, ICB, ICV = 0x600F78, 0x600F7C, 0x600F80
-        AMMO_GAP = 1.0
+        AMMO_GAP = -23.0 / 6.0                # HUD units (the rim ends where the stock frame does). The digits sit about 5 px down inside their glyph cell, so a
+        #                                       negative gap puts their top 3 px under the icon at 720p, just clear of the rim
         place(ADX, struct.pack('<3f', 0.0, AMMO_GAP, 1.0), 'ammo constants')
         place(ISA, asm("""
             movss [0x%X],xmm1
@@ -571,7 +651,7 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
         # ---- Calibration screen: the mock HUD draws its own sample "90-30" right-aligned at a fixed offset from the icon box.
         # Replace that placement: centre the sample under the sample icon box (same rule as the live HUD).
         CAL, CGAP = 0x5ECE20, 0x5ECFDC
-        place(CGAP, struct.pack('<f', 10.0), 'calibration ammo gap')
+        place(CGAP, struct.pack('<f', AMMO_GAP), 'calibration ammo gap')
         cal = """
             mov eax,9
             call 0x5DEB8F
@@ -579,6 +659,11 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
             movss xmm2,[ebp-0x1E8]
             movss xmm3,[ebp-0x1D0]
             mulss xmm3,[0x2B3AC8]
+            test esi,esi
+            je L_vec
+            movss xmm3,[ebp-0x1E0]
+            mulss xmm3,[0x2B37F0]
+          L_vec:
             mulss xmm3,xmm2
             xor ecx,ecx
             xor edx,edx
@@ -905,14 +990,28 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
                b'CameraFollow=06\r\n'
                b'; Field of view for normal play: 70 (stock) to 90.\r\n'
                b'Fov=70\r\n'
+               b'; Render distance in percent: 100 (stock) to 180, steps of 10.\r\n'
+               b'; Also set in Crystal Config > Game.\r\n'
+               b'RenderDistance=100\r\n'
+               b'; Pedestrian density in percent: 050 to 200, steps of 25. 100 = stock.\r\n'
+               b'; Also set in Crystal Config > Game.\r\n'
+               b'PedDensity=100\r\n'
+               b'; Traffic density in percent: 050 to 150, steps of 25. 100 = stock.\r\n'
+               b'; Also set in Crystal Config > Game.\r\n'
+               b'TrafficDensity=100\r\n'
                b'; Motion trails. 0 = off, 1 = on. Also set in Crystal Config > Trails.\r\n'
                b'Trails=1\r\n'
+               b'; HUD. 0 = off, 1 = on. Also set in Crystal Config > HUD.\r\n'
+               b'Hud=1\r\n'
+               b'; Radar. 0 = map and blips, 1 = blips only, 2 = off.\r\n'
+               b'; Also set in Crystal Config > Radar.\r\n'
+               b'Radar=0\r\n'
                b'; Deadzone fix. 1 = stretch weak diagonal stick input and use the\r\n'
                b'; calibrated dead zone from the start so pads that cannot reach full\r\n'
                b'; diagonal (DualShock 4 etc.) run instead of walk. Also set in Crystal Config.\r\n'
                b'DeadzoneFix=1\r\n')
     LEN = len(TPL_TXT)
-    assert LEN <= 0x3B0
+    assert LEN <= 0x5C0
     D_FPS = TPL_TXT.index(b'Fps60=') + 6
     D_CAM = TPL_TXT.index(b'ModernCamera=') + 13
     D_SP = TPL_TXT.index(b'CameraSpeed=') + 12
@@ -920,7 +1019,13 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
     D_TRL = TPL_TXT.index(b'Trails=') + 7
     D_FOL = TPL_TXT.index(b'CameraFollow=') + 13
     D_FOV = TPL_TXT.index(b'\nFov=') + 5
-    BUF = 0x420           # [ebp-BUF] = block buffer in LOADOPT / SAVEOPT
+    D_RD = TPL_TXT.index(b'\nRenderDistance=') + 16
+    D_PD = TPL_TXT.index(b'\nPedDensity=') + 12
+    D_TD = TPL_TXT.index(b'\nTrafficDensity=') + 16
+    D_HUD = TPL_TXT.index(b'\nHud=') + 5
+    D_RADAR = TPL_TXT.index(b'\nRadar=') + 7
+    HUD_V, RADAR_V = 0x440E7A, 0x440E7C    # live values the renderer reads (the game starts them at on / 0 and never reloads them)
+    BUF = 0x640           # [ebp-BUF] = block buffer in LOADOPT / SAVEOPT
 
     ZERO0 = ('xor eax,eax\nmov [ebp-0x24],eax\nmov [ebp-0x20],eax\nmov [ebp-0x1C],eax\n'
             'mov dword ptr [ebp-0x30],0x110010\nmov dword ptr [ebp-0x2C],0x5EC2D4\n'
@@ -935,7 +1040,7 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
                 'push 0x%X\nlea eax,[ebp-0x24]\npush eax\ncall dword ptr [0x28DF68]\nor eax,[ebp-0x20]\njne L_fail\n'
                 'mov ebx,[ebp-0x24]\ntest ebx,ebx\nje L_fail\n') % (opts, disp, share, attr, access)
 
-    KEYLIST = [(b'Fps60=', 'bool', 2, 1), (b'ModernCamera=', 'bool', 4, 2), (b'DeadzoneFix=', 'bool', 8, 4), (b'CameraSpeed=', 'spd', 0, 8), (b'Trails=', 'bool', 16, 16), (b'CameraFollow=', 'num', (FOLB, 1, 10), 32), (b'Fov=', 'num', (FOVB, 70, 90), 64)]
+    KEYLIST = [(b'Fps60=', 'bool', 2, 1), (b'ModernCamera=', 'bool', 4, 2), (b'DeadzoneFix=', 'bool', 8, 4), (b'CameraSpeed=', 'spd', 0, 8), (b'Trails=', 'bool', 16, 16), (b'CameraFollow=', 'num', (FOLB, 1, 10), 32), (b'Fov=', 'num', (FOVB, 70, 90), 64), (b'RenderDistance=', 'num', (RDB, 100, 180), 128), (b'PedDensity=', 'num', (PDB, 50, 200), 256), (b'TrafficDensity=', 'num', (TDB, 50, 150), 512), (b'Hud=', 'num', (HUD_V, 0, 1), 1024), (b'Radar=', 'num', (RADAR_V, 0, 2), 2048)]
     KEYS_BLOB = b''.join(k + b'\0' for k, *_ in KEYLIST)
     KEY_OFF = {}
     _o = 0
@@ -943,10 +1048,12 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
         KEY_OFF[k] = _o; _o += len(k) + 1
 
     def loadopt(a):
-        CAP = 0x3C0
+        CAP = 0x5D0
         t = ('push ebp\nmov ebp,esp\npush ebx\npush esi\npush edi\nsub esp,0x%X\n' % (BUF + 0x14)
              + 'mov byte ptr [0x%X],0x1E\nmov byte ptr [0x%X],10\n' % (FLG, SPDB)
-             + 'mov byte ptr [0x%X],70\nmov byte ptr [0x%X],6\n' % (FOVB, FOLB)) + Z(a) \
+             + 'mov byte ptr [0x%X],70\nmov byte ptr [0x%X],6\n' % (FOVB, FOLB)
+             + 'mov byte ptr [0x%X],100\nmov byte ptr [0x%X],100\nmov byte ptr [0x%X],100\n' % (RDB, PDB, TDB)
+             + 'mov byte ptr [0x%X],1\nmov dword ptr [0x%X],0\n' % (HUD_V, RADAR_V)) + Z(a) \
             + open_call(0x80100000, 1, 0x80, 1, 0x60)
         t += 'mov dword ptr [ebp-0x48],0\n'
         t += ('L_rd:\ncmp dword ptr [ebp-0x48],%d\njae L_done\npush 0\npush 1\nmov eax,[ebp-0x24]\nmov ecx,[ebp-0x48]\n'
@@ -975,7 +1082,8 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
                       'test ecx,ecx\nje L_skip\ncmp ecx,3\nja L_skip\nxor edx,edx\nmov ecx,10\ndiv ecx\ncmp eax,3\njb L_skip\ncmp eax,27\nja L_skip\n'
                       'mov byte ptr [0x%X],al\nor dword ptr [ebp-0x4C],%d\njmp L_skip\nL_%sx:\n') % (n, n, n, n, n, SPDB, seen, n)
         t += 'L_skip:\ncmp esi,edi\njae L_fail\ncmp byte ptr [esi],0x0A\nlea esi,[esi+1]\njne L_skip\njmp L_line\n'
-        t += 'L_fail:\nadd esp,0x%X\npop edi\npop esi\npop ebx\npop ebp\nret' % (BUF + 0x14)
+        t += 'L_fail:\ncall 0x%X\ncall 0x%X\n' % (CTL_VA, a['APPLY'])   # controller mapping first
+        t += 'add esp,0x%X\npop edi\npop esi\npop ebx\npop ebp\nret' % (BUF + 0x14)
         return t
 
     def saveopt(a):
@@ -985,7 +1093,7 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
             push ebx
             push esi
             push edi
-            sub esp,0x434
+            sub esp,%(FRAME)d
             xor ebx,ebx
             lea edi,[ebp-%(BUF)d]
             mov esi,0x%(TPL)X
@@ -1033,7 +1141,13 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
             mov [ebp-%(BUF)d+%(DFV)d],al
             add dl,0x30
             mov [ebp-%(BUF)d+%(DFV1)d],dl
-            ''' % dict(FOLB=FOLB, FOVB=FOVB, DFL=D_FOL, DFL1=D_FOL + 1, DFV=D_FOV, DFV1=D_FOV + 1, LEN=LEN, BUF=BUF, TPL=a['TPL'], FLG=FLG, SPDB=SPDB, DF=D_FPS, DC=D_CAM, DK=D_STK, DS=D_SP, DS1=D_SP + 1, DT=D_TRL) \
+            ''' % dict(FOLB=FOLB, FOVB=FOVB, DFL=D_FOL, DFL1=D_FOL + 1, DFV=D_FOV, DFV1=D_FOV + 1, LEN=LEN, BUF=BUF, FRAME=BUF + 0x14, TPL=a['TPL'], FLG=FLG, SPDB=SPDB, DF=D_FPS, DC=D_CAM, DK=D_STK, DS=D_SP, DS1=D_SP + 1, DT=D_TRL) \
+            + ''.join('movzx eax,byte ptr [0x%X]\nxor edx,edx\nmov ecx,100\ndiv ecx\nadd al,0x30\nmov [ebp-%d],al\n'
+                      'mov eax,edx\nxor edx,edx\nmov ecx,10\ndiv ecx\nadd al,0x30\nmov [ebp-%d],al\nadd dl,0x30\nmov [ebp-%d],dl\n'
+                      % (mem, BUF - o, BUF - o - 1, BUF - o - 2) for mem, o in ((RDB, D_RD), (PDB, D_PD), (TDB, D_TD))) \
+            + ('cmp byte ptr [0x%X],0\nsetne al\nadd al,0x30\nmov [ebp-%d],al\n'
+               'mov eax,dword ptr [0x%X]\ncmp eax,2\njbe L_rdok\nxor eax,eax\nL_rdok:\nadd al,0x30\nmov [ebp-%d],al\n'
+               % (HUD_V, BUF - D_HUD, RADAR_V, BUF - D_RADAR)) \
             + Z(a) + open_call(0xC0100080, 0, 0x80, 3, 0x62) + '''
             mov dword ptr [ebp-0x44],1
             mov dword ptr [ebp-0x50],0
@@ -1101,6 +1215,10 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
             add esp,8
             mov esi,eax
             push ebx
+            call 0x%(CTLW)X
+            add esp,4
+            and [ebp-0x44],eax
+            push ebx
             call dword ptr [0x28DF6C]
             test eax,eax
             jne L_fail
@@ -1111,12 +1229,12 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
           L_fail:
             xor eax,eax
           L_end:
-            add esp,0x434
+            add esp,%(FRAME)d
             pop edi
             pop esi
             pop ebx
             pop ebp
-            ret''' % dict(LEN=LEN, OFS=INI_OFS, BUF=BUF, TRLR=a['TRLR'])
+            ret''' % dict(LEN=LEN, OFS=INI_OFS, BUF=BUF, FRAME=BUF + 0x14, TRLR=a['TRLR'], CTLW=CTL_VA + 5 * CTL_ENTRIES.index('ctl_write'))
 
     def toggle(bit):
         def f(a):
@@ -1142,9 +1260,26 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
     def togs(a):   # Subtitles: settings object byte +0x74 and its mirror
         return ('xor byte ptr [0x5A4BDC],1\nmov al,[0x5A4BDC]\nmov byte ptr [0x440E90],al\n' + SND + 'ret')
     def togh(a):   # HUD mode: global used by the renderer and the object mirror
-        return ('xor byte ptr [0x440E7A],1\nmov al,[0x440E7A]\nmov byte ptr [0x5A4BF8],al\n' + SND + 'ret')
+        return ('xor byte ptr [0x440E7A],1\nmov al,[0x440E7A]\nmov byte ptr [0x5A4BF8],al\ncall 0x%X\nmov dword ptr [0x5D4FF4],eax\n' % a['SAVE']
+                + SND + 'ret')
     def tapply(a): # settings-load stub: trails come from the INI flag instead of the saved setting
-        return ('mov al,[0x%X]\nshr al,4\nand al,1\nmov byte ptr [0x2C5258],al\nmov byte ptr [0x5A4BF1],al\njmp 0x1837F9' % FLG)
+        return ('mov al,[0x%X]\nshr al,4\nand al,1\nmov byte ptr [0x2C5258],al\nmov byte ptr [0x5A4BF1],al\n' % FLG
+                # edi = the settings block just loaded: keep its HUD / radar copies equal to the live values from CrystalHD.ini
+                + 'push eax\nmov al,[0x440E7A]\nmov byte ptr [edi+0x1C],al\nmov eax,dword ptr [0x440E7C]\nmov dword ptr [edi+0x18],eax\npop eax\n'
+                + 'jmp 0x1837F9')
+
+    # ---- HUD / radar / trails changed outside the full menu (small Crystal page, stock handlers, radar apply): write the ini ----
+    KEEP = 'pushad\ncall 0x%X\nmov dword ptr [0x5D4FF4],eax\npopad\n'
+    def keep_trl(a):
+        return ('mov byte ptr [0x2C5258],al\nand byte ptr [0x%X],0xEF\ntest al,al\nje L_t\nor byte ptr [0x%X],0x10\nL_t:\n' % (FLG, FLG)
+                + KEEP % a['SAVE'] + 'jmp 0x18555B')
+    def keep_hud(a):
+        return 'mov byte ptr [0x440E7A],cl\n' + KEEP % a['SAVE'] + 'jmp 0x1855B6'
+    def keep_rad(a):
+        return 'mov dword ptr [0x440E7C],eax\n' + KEEP % a['SAVE'] + 'jmp 0x185594'
+    def keep_radf(a):   # the radar apply step of the frame hook; a failed save takes its own "radar failed" path
+        return ('mov dword ptr [0x5A4BF4],eax\nmov dword ptr [0x440E7C],eax\ncall 0x%X\nmov dword ptr [0x5D4FF4],eax\ntest eax,eax\njne 0x5D5FA6\n'
+                'mov eax,dword ptr [0x5D4254]\nmov dword ptr [0x5A4BF4],eax\nmov dword ptr [0x440E7C],eax\njmp 0x5D5F92' % a['SAVE'])
     DSP = ''.join(c + '\0' for c in 'display').encode('latin1') + b'\0\0'
     def mytxt(a):  # stock text draw (0x1A8E4B): rename the Display page title
         return ('pushfd\npushad\nmov esi,[esp+0x2C]\ntest esi,esi\nje L_out\nmov edi,0x%X\nmov ecx,8\n'
@@ -1234,6 +1369,145 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
             pop ebp
             ret''' % dict(M=mem, LO=lo, HI=hi, ST=step, S=a['SAVE'])
         return f
+    def apply(a):
+        # Push the two percentages into the game.  Stock: CRenderer LOD distance scale 1.0 (0x2C2EF8), pedestrian number multiplier
+        # 0.6 (0x2C2F9C), most pedestrians outdoors 25 (0x2C34C4) / indoors 40 (0x2C34C8).  100 percent writes exactly those values.
+        rng = lambda mem, lo, hi, n: ('movzx eax,byte ptr [0x%X]\ncmp eax,%d\njb L_%sd\ncmp eax,%d\njbe L_%sk\nL_%sd:\nmov eax,100\nL_%sk:\n'
+                                     % (mem, lo, n, hi, n, n, n))
+        def scale(dst, k):
+            return 'push eax\nfild dword ptr [esp]\nfmul dword ptr [0x%X]\nfstp dword ptr [0x%X]\npop eax\n' % (a['APPK'] + k, dst)
+        def count(dst, base):
+            return 'push eax\nimul eax,eax,%d\nxor edx,edx\nmov ecx,100\ndiv ecx\nmov dword ptr [0x%X],eax\npop eax\n' % (base, dst)
+        return ('pushfd\npush eax\npush ecx\npush edx\n' + rng(RDB, 100, 180, 'r') + scale(0x2C2EF8, 0)
+                + rng(PDB, 50, 200, 'p') + scale(0x2C2F9C, 4) + count(0x2C34C4, 25) + count(0x2C34C8, 40)
+                + rng(TDB, 50, 150, 't') + scale(0x2C2FA0, 4) + count(0x2BFFFC, 12)
+                + 'pop edx\npop ecx\npop eax\npopfd\nret')
+
+    def slider(mem, lo, hi, step):   # like Brightness: left = down, right / A = up, stops at the ends
+        def f(a):
+            return '''
+            push ebp
+            mov ebp,esp
+            push ebx
+            movzx ebx,byte ptr [0x%(M)X]
+            mov eax,ebx
+            cmp dword ptr [ebp+8],2
+            je L_prev
+            add eax,%(ST)d
+            cmp eax,%(HI)d
+            jle L_set
+            mov eax,%(HI)d
+            jmp L_set
+          L_prev:
+            sub eax,%(ST)d
+            cmp eax,%(LO)d
+            jge L_set
+            mov eax,%(LO)d
+          L_set:
+            cmp eax,ebx
+            je L_ok
+            mov byte ptr [0x%(M)X],al
+            call 0x%(S)X
+            mov dword ptr [0x5D4FF4],eax
+            test eax,eax
+            jne L_ok
+            mov byte ptr [0x%(M)X],bl
+          L_ok:
+            call 0x%(AP)X
+            pop ebx
+            pop ebp
+            ret''' % dict(M=mem, LO=lo, HI=hi, ST=step, S=a['SAVE'], AP=a['APPLY'])
+        return f
+
+    BARW = 56.0   # bar width in menu x units; its left edge sits BARW + 48 units in from the right edge of the window
+    def bar(mem, lo, hi, step, k):
+        # Value column of a slider row: segmented bar (drawn with the popup's rectangle call) and the percentage as the row text.
+        # Frame of the popup draw routine: ux [ebp-0x80], uy [ebp-0x5C], left [ebp-0x44] (80 bit), width [ebp-0x4C], row top [ebp-0x9C].
+        total = (hi - lo) // step + 1
+        def f(a):
+            K = a['BARS']
+            return '''
+            movzx eax,byte ptr [0x%(M)X]
+            cmp eax,%(LO)d
+            jb L_def
+            cmp eax,%(HI)d
+            jbe L_in
+          L_def:
+            mov eax,100
+          L_in:
+            push eax
+            sub eax,%(LO)d
+            xor edx,edx
+            mov ecx,%(ST)d
+            div ecx
+            inc eax
+            push eax
+            push ebx
+            xor ebx,ebx
+          L_seg:
+            sub esp,16
+            mov dword ptr [esp],ebx
+            fild dword ptr [esp]
+            fmul dword ptr [0x%(PITCH)X]
+            fsub dword ptr [0x%(INSET)X]
+            fld xword ptr [ebp-0x80]
+            fmulp st(1),st
+            fadd dword ptr [ebp-0x4C]
+            fld xword ptr [ebp-0x44]
+            faddp st(1),st
+            fstp dword ptr [esp]
+            fld xword ptr [ebp-0x5C]
+            fmul dword ptr [0x%(TOP)X]
+            fadd dword ptr [ebp-0x9C]
+            fstp dword ptr [esp+4]
+            fld xword ptr [ebp-0x80]
+            fmul dword ptr [0x%(WID)X]
+            fstp dword ptr [esp+8]
+            fld xword ptr [ebp-0x5C]
+            fmul dword ptr [0x%(HGT)X]
+            fstp dword ptr [esp+12]
+            mov edx,0xFFF4A1D0
+            cmp ebx,[esp+20]
+            jb L_col
+            mov edx,0x60BCD0DC
+          L_col:
+            mov eax,edi
+            call 0x5D9471
+            add esp,16
+            inc ebx
+            cmp ebx,%(TOT)d
+            jb L_seg
+            pop ebx
+            add esp,4
+            pop eax
+            xor edx,edx
+            mov ecx,100
+            div ecx
+            mov ecx,0x%(B)X
+            test eax,eax
+            je L_two
+            add al,0x30
+            mov byte ptr [ecx],al
+            inc ecx
+          L_two:
+            mov eax,edx
+            xor edx,edx
+            push ecx
+            mov ecx,10
+            div ecx
+            pop ecx
+            add al,0x30
+            mov byte ptr [ecx],al
+            add dl,0x30
+            mov byte ptr [ecx+1],dl
+            mov byte ptr [ecx+2],0x25
+            mov byte ptr [ecx+3],0
+            mov eax,0x%(B)X
+            jmp 0x5D9BD3''' % dict(M=mem, LO=lo, HI=hi, ST=step, TOT=total, B=SBUF, PITCH=K + 12 + 8 * k, WID=K + 16 + 8 * k,
+                                   INSET=K, TOP=K + 4, HGT=K + 8)
+        return f
+    BAR_CONSTS = struct.pack('<7f', BARW + 48.0, 4.0, 9.0, BARW / 9, BARW / 9 - 1.5, BARW / 7, BARW / 7 - 1.5)
+
     def numstr(a):   # eax = 0..99 -> text
         return ('push ecx\npush edx\nxor edx,edx\nmov ecx,10\ndiv ecx\ntest al,al\nje L_one\n'
                 'add al,0x30\nmov byte ptr [0x%X],al\nadd dl,0x30\nmov byte ptr [0x%X],dl\nmov byte ptr [0x%X],0\njmp L_r\n'
@@ -1265,7 +1539,7 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
             jmp 0x73102''' % FOVB
 
     # ---- row -> action mapper, label, value, handler ----
-    IDS = [12, 13, 14, 15, 4, 5, 6, 7, 8, 9, 16, 17, 10, 11, 2]
+    IDS = [12, 13, 14, 15, 4, 5, 6, 7, 8, 9, 16, 17, 18, 19, 10, 11, 2]
 
     def mapper(a):
         m = ''.join('cmp edx,%d ; je r%d\n' % (i + 1, k) for i, k in enumerate(IDS))
@@ -1273,7 +1547,7 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
 
     def label(a):
         s = ''
-        for rid, nm in ((15, 'S_HUD'), (14, 'S_SUB'), (13, 'S_TRL'), (12, 'S_BRT'), (11, 'S_RST'), (10, 'S_STK'), (17, 'S_FOV'), (16, 'S_FOL'), (9, 'S_SPD'), (8, 'S_CAM'), (7, 'S_FPS')):
+        for rid, nm in ((15, 'S_HUD'), (14, 'S_SUB'), (13, 'S_TRL'), (12, 'S_BRT'), (11, 'S_RST'), (10, 'S_STK'), (19, 'S_PED'), (18, 'S_RDI'), (17, 'S_FOV'), (16, 'S_FOL'), (9, 'S_SPD'), (8, 'S_CAM'), (7, 'S_FPS')):
             s += 'cmp eax,%d ; jne n%d\nmov eax,0x%X ; jmp 0x5D8615\nn%d:\n' % (rid, rid, a[nm], rid)
         return s + 'cmp eax,6 ; jne 0x5DCBFB\njmp 0x5DCBF1'
 
@@ -1286,6 +1560,8 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
         s += 'cmp eax,9 ; jne n9\ncall 0x%X\njmp 0x5D9BD3\nn9:\n' % a['SPDSTR']
         for rid, mem in ((16, FOLB), (17, FOVB)):
             s += 'cmp eax,%d ; jne n%d\nmovzx eax,byte ptr [0x%X]\ncall 0x%X\njmp 0x5D9BD3\nn%d:\n' % (rid, rid, mem, a['NUMSTR'], rid)
+        for rid, fn in ((18, 'RDBAR'), (19, 'PDBAR')):
+            s += 'cmp eax,%d ; jne n%d\njmp 0x%X\nn%d:\n' % (rid, rid, a[fn], rid)
         s += 'cmp eax,8 ; jne n8\nmov eax,0x%X\ntest byte ptr [0x%X],4\nje 0x5D9BD3\nmov eax,0x%X ; jmp 0x5D9BD3\nn8:\n' % (a['S_VAN'], FLG, a['S_MOD'])
         s += 'cmp eax,7 ; jne n7\nmov eax,0x%X\ntest byte ptr [0x%X],2\nje 0x5D9BD3\nmov eax,0x%X ; jmp 0x5D9BD3\nn7:\n' % (a['S_30'], FLG, a['S_60'])
         return s + 'cmp eax,6 ; je 0x5DE7A0\njmp 0x5DCC4B'
@@ -1298,7 +1574,7 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
               'push 0xac\nxor eax,eax\ncall 0x2E5AC\nmov ecx,dword ptr [esi+0x78]\ncall 0x183A0D\npopad\njmp 0x5D86D6\nn12:\n')
         for rid, fn in ((13, 'TOGT'), (14, 'TOGS'), (15, 'TOGH')):
             s += 'cmp eax,%d ; jne n%d\ncmp dword ptr [ebp+0xC],2 ; jb 0x5D86D6\ncmp dword ptr [ebp+0xC],4 ; ja 0x5D86D6\npushad\ncall 0x%X\npopad\njmp 0x5D86D6\nn%d:\n' % (rid, rid, a[fn], rid)
-        for rid, fn in ((16, 'FOLSTEP'), (17, 'FOVSTEP')):
+        for rid, fn in ((16, 'FOLSTEP'), (17, 'FOVSTEP'), (18, 'RDSTEP'), (19, 'PDSTEP')):
             s += 'cmp eax,%d ; jne n%d\ncmp dword ptr [ebp+0xC],2 ; jb 0x5D86D6\ncmp dword ptr [ebp+0xC],4 ; ja 0x5D86D6\npush dword ptr [ebp+0xC]\ncall 0x%X\nadd esp,4\njmp 0x5D86D6\nn%d:\n' % (rid, rid, a[fn], rid)
         for rid, fn in ((10, 'TOG8'), (8, 'TOG4'), (7, 'TOG2')):
             s += 'cmp eax,%d ; jne n%d\ncmp dword ptr [ebp+0xC],2 ; jb 0x5D86D6\ncmp dword ptr [ebp+0xC],4 ; ja 0x5D86D6\ncall 0x%X\njmp 0x5D86D6\nn%d:\n' % (rid, rid, a[fn], rid)
@@ -1314,6 +1590,14 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
             and cl,1
             mov byte ptr [0x2C5258],cl
             mov byte ptr [0x5A4BF1],cl
+            mov cl,[0x440E7A]
+            mov byte ptr [0x5A4BF8],cl
+            mov ecx,dword ptr [0x440E7C]
+            mov dword ptr [0x5A4BF4],ecx
+            cmp byte ptr [0x600F4E],0
+            je noaa
+            mov dword ptr [ebp-0x38],0x1021
+          noaa:
             test byte ptr [0x%X],2
             pop edx ; pop ecx ; pop eax
             je skip
@@ -1363,10 +1647,11 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
     assert bytes(img).count(_cfg) == 1, 'default [Config] header'
     _at = bytes(img).find(_cfg) + len(_cfg) - 3
     img[_at] = 0x31                       # adaptive cutscene bars by default
+    CTL_TXT = __import__('controls_gen').template()[0]
     _blk = TPL_TXT.replace(b'Fps60=0', b'Fps60=1').replace(b'ModernCamera=0', b'ModernCamera=1')
     assert b'Fps60=1' in _blk and b'ModernCamera=1' in _blk
-    DEFIMG = bytes(img) + b'[Launch]\r\nMod=' + b' ' * 42 + b'\r\n' + _blk
-    assert len(DEFIMG) == 0x1F70 + 58 + len(TPL_TXT)
+    DEFIMG = bytes(img) + b'[Launch]\r\nMod=' + b' ' * 42 + b'\r\n' + _blk + CTL_TXT
+    assert len(DEFIMG) == 0x1F70 + 58 + len(TPL_TXT) + len(CTL_TXT)
 
     # ---- stray dot before capital M ----
     # Stock bug in neo\\UserInterface\\fonts\\RwFont.met: capital L's foot runs to x=113 in the atlas and the box for capital M starts at
@@ -1587,14 +1872,18 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
 
     items = [
         ('RES2', res2, 16), ('CAND', cand, 4), ('AUD', aud, 4),
-        ('TPL', TPL_TXT, 4), ('DEFIMG', DEFIMG, 4), ('TRLR', b'[Launch]\r\nMod=' + b' ' * 42 + b'\r\n', 1), ('KEYS', KEYS_BLOB, 1),
+        ('TPL', TPL_TXT, 4), ('TRLR', b'[Launch]\r\nMod=' + b' ' * 42 + b'\r\n', 1), ('KEYS', KEYS_BLOB, 1),
         ('S_FPS', T(b'Frame Rate') + b'\0', 1), ('S_30', b'30 FPS\0', 1), ('S_60', b'60 FPS\0', 1),
         ('S_EMPTY', b'Mod list empty. Place mod packs into their own folders in /modpacks/\0', 1),
         ('S_RST', b'Restart to apply changes\0', 1), ('S_BRT', T(b'Brightness') + b'\0', 1), ('S_TRL', T(b'Trails') + b'\0', 1), ('S_SUB', T(b'Subtitles') + b'\0', 1), ('S_HUD', T(b'HUD Mode') + b'\0', 1), ('S_CAM', b'Camera Mode\0', 1), ('S_VAN', b'Vanilla\0', 1), ('S_MOD', b'Modern\0', 1),
         ('S_SPD', b'Camera Speed\0', 1), ('S_STK', b'Deadzone Fix\0', 1), ('S_FOL', b'Camera Follow\0', 1), ('S_FOV', b'FOV\0', 1),
+        ('S_RDI', T(b'Render Distance') + b'\0', 1), ('S_PED', b'Ped Density\0', 1), ('APPK', struct.pack('<2f', 0.01, 0.006), 4), ('APPLY', apply, 4),
+        ('RDSTEP', slider(RDB, 100, 180, 10), 4), ('PDSTEP', slider(PDB, 50, 200, 25), 4), ('BARS', BAR_CONSTS, 4),
+        ('RDBAR', bar(RDB, 100, 180, 10, 0), 4), ('PDBAR', bar(PDB, 50, 200, 25, 1), 4),
         ('NUMSTR', numstr, 4), ('FOLSTEP', stepper(FOLB, 1, 10, 1), 4), ('FOVSTEP', stepper(FOVB, 70, 90, 5), 4), ('FOVX', fovx, 4), ('S_OFF', b'Off\0', 1), ('S_ON', b'On\0', 1),
         ('LOADOPT', loadopt, 4), ('SAVE', saveopt, 4), ('TOG2', toggle(2), 4), ('TOG4', toggle(4), 4), ('TOG8', toggle(8), 4),
         ('SPD', spd, 4), ('TOGT', togt, 4), ('TOGS', togs, 4), ('TOGH', togh, 4), ('TAPPLY', tapply, 4), ('MYTXT', mytxt, 4),
+        ('KTRL', keep_trl, 4), ('KHUD', keep_hud, 4), ('KRAD', keep_rad, 4), ('KRADF', keep_radf, 4),
         ('U_ADV', 'ADVANCED SETTINGS\0'.encode('utf-16le'), 2), ('S_ADV', b'Advanced Settings\0', 1), ('S_BADV', b'B: Advanced Settings\0', 1),
         ('U_DSP', DSP, 2), ('U_CC', ''.join(c + '\0' for c in 'Crystal Config').encode('latin1') + b'\0\0', 2), ('SPDSTR', spdstr, 4), ('MAP', mapper, 4), ('LBL', label, 4), ('VAL', value, 4), ('HND', handler, 4),
         ('BOOT', boot, 4), ('MFIX', mfix, 4),
@@ -1630,6 +1919,9 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
         blob = v if isinstance(v, bytes) else asm(v(A_), A_[nm])
         assert len(blob) == sizes[nm], nm
         place(A_[nm], blob, nm)
+    A_['DEFIMG'] = DEF_VA                               # too big for the options block now
+    assert DEF_VA + len(DEFIMG) <= NEW_VA + NEW_SZ and not any(d[off(DEF_VA):off(DEF_VA) + len(DEFIMG)])
+    place(DEF_VA, DEFIMG, 'default ini image')
     used = sum(sizes.values())
     print('options block: %d bytes of code/data placed, ini block %d bytes at +0x%X' % (used, LEN, INI_OFS))
 
@@ -1648,7 +1940,7 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
     patch(0x5E35B5, rel('jne', 0x5E35B5, 0x5E3027), rel('jne', 0x5E35B5, 0x5E31B5), 'guess duplicate: skip')
     patch(0x5E8502, bytes.fromhex('8b3d00d05e00'), rel('jmp', 0x5E8502, A_['AUD']), 'audio lengths')
     patch(0x5DCB32, bytes.fromhex('83fa01741e'), jmp(0x5DCB32, A_['MAP']), 'mapper hook')
-    patch(0x5DE814, bytes.fromhex('83c005'), bytes.fromhex('83c010'), 'row count')
+    patch(0x5DE814, bytes.fromhex('83c005'), bytes.fromhex('83c012'), 'row count')
     patch(0x5DCBEC, bytes.fromhex('83f806750a'), jmp(0x5DCBEC, A_['LBL']), 'label hook')
     patch(0x5DCC42, bytes.fromhex('83f806' '0f84551b0000'), jmp(0x5DCC42, A_['VAL']), 'value hook')
     patch(0x5DCB84, bytes.fromhex('83f802750a'), jmp(0x5DCB84, A_['HND']), 'handler hook')
@@ -1689,6 +1981,64 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
     _str(0x5E8D34, b'Saved - restart game', b'Selected. A: restart')
     patch(0x5E8BE4, b'X hide   Y move\0', b'X hide  rt move\0', 'hint text 1')
     patch(0x5E8BF4, b'Left defaults   Y move\0', b'Left defaults  rt move\0', 'hint text 2')
+
+    # ---- controller mapping (controls.c): an override in front of the game's action -> button table ----
+    ctl, csym = compile_controls(dict(CTL_SAVE=A_['SAVE'], CTL_INI_AT=INI_OFS + LEN))
+    assert CTL_VA + len(ctl) <= DEF_VA, len(ctl)
+    place(CTL_VA, ctl, 'controller mapping')
+    assert [csym['ctl_entry']] == [CTL_VA]
+    tpatch(0x178909, bytes.fromhex('8b0496c9c3'), jmp(0x178909, csym['ctl_lookup']), 'button lookup')
+    tpatch(0x93B96, asm('call 0x93EA6', 0x93B96), asm('call 0x%X' % csym['ctl_pad'], 0x93B96), 'pad update')
+    build.ctl_sym = csym
+    print('controls: %d bytes at 0x%X' % (len(ctl), CTL_VA))
+
+    # ---- full-screen tabbed Crystal Config menu (crystal_menu.c): replaces the old popup's drawing and input ----
+    menu, sym = compile_menu(dict(SAVE_FN=A_['SAVE'], APPLY_FN=A_['APPLY'], TOGT_FN=A_['TOGT'], TOGS_FN=A_['TOGS'],
+                                  TOGH_FN=A_['TOGH'], TOG2_FN=A_['TOG2'], TOG4_FN=A_['TOG4'], TOG8_FN=A_['TOG8'], MKDIR_FN=0x5E030A))
+    assert not any(d[off(MENU_VA):off(MENU_VA) + len(menu)]) and MENU_VA + len(menu) <= RADAR_VA
+    place(MENU_VA, menu, 'crystal menu')
+    patch(0x5D95ED, jmp(0x5D95ED, 0x5DCCEA), jmp(0x5D95ED, sym['menu_draw_entry']), 'menu draw')
+    patch(0x5D86AA, bytes.fromhex('837d0c01772d'), jmp(0x5D86AA, sym['menu_input_entry']) + b'\x90', 'menu input')
+    patch(0x5D7EAE, bytes.fromhex('0fbae0087308'), jmp(0x5D7EAE, sym['menu_pad_entry']) + b'\x90', 'menu LT button')
+    patch(0x5D5E90, b'\xe8' + struct.pack('<i', 0x5D8A72 - 0x5D5E95), b'\xe8' + struct.pack('<i', sym['menu_open_entry'] - 0x5D5E95), 'menu open')
+    for va, old, name, what in ((0x185556, 'a258522c00', 'KTRL', 'small-page trails'), (0x1855B0, '880d7a0e4400', 'KHUD', 'HUD toggle'),
+                                (0x18558F, 'a37c0e4400', 'KRAD', 'stock radar toggle'), (0x5D5F86, 'a3f44b5a00', 'KRADF', 'radar apply')):
+        (tpatch if va < 0x200000 else patch)(va, bytes.fromhex(old), jmp(va, A_[name]) + b'\x90' * (len(old) // 2 - 5), 'keep ' + what)
+    # D:\modpacks used to be created at every start. On Xbox 360 that may crash, so only Mod Hub creates it, on request.
+    patch(0x5E8362, b'\xe8' + struct.pack('<i', 0x5E030A - 0x5E8367), b'\x90' * 5, 'no modpacks folder at start-up')
+    build.sym = sym
+    print('menu: %d bytes at 0x%X' % (len(menu), MENU_VA))
+
+    # ---- crystal radar: embedded ring and north crystal, unless the active pack ships its own models\hud.txd ----
+    radar, rsym = compile_radar(A_['RES2'])
+    assert RADAR_VA + len(radar) <= CTL_VA
+    place(RADAR_VA, radar, 'crystal radar')
+    for va, stub in ((0x11B3C1, 'radar_disc_stub'), (0x11B514, 'radar_disc_stub')):
+        tpatch(va, asm('call 0x1259C0', va), asm('call 0x%X' % rsym[stub], va), 'radar ring')
+    tpatch(0x9FADE, asm('call 0xA1AC2', 0x9FADE), asm('call 0x%X' % rsym['radar_north_stub'], 0x9FADE), 'radar north')
+    patch(0x5E3C67, bytes.fromhex('ba209b5100'), asm('call 0x%X' % rsym['radar_cal_stub'], 0x5E3C67), 'calibration radar')
+    # ---- HUD restyle (hud.c): font1 after load, weapon rim, crosshair, player arrow, help box rim ----
+    for va, old, stub, tag in ((0x11319B, 0x124FAF, 'hud_font_stub', 'font1 load'),
+                               (0x118E99, 0x5ECDA0, 'hud_xlu_stub', 'weapon icon A'),
+                               (0x118FB4, 0x5ECDD0, 'hud_rect_stub', 'weapon icon B'),
+                               (0x118A1A, 0x5DC92B, 'hud_cross_stub', 'crosshair'),
+                               (0x9FA7E, 0xA19B2, 'hud_arrow_stub', 'player arrow'),
+                               (0x11BFB5, 0x5DC7AE, 'hud_help_stub', 'help text'),
+                               (0x113E48, 0x1259D5, 'hud_box_stub', 'help box')):
+        tpatch(va, asm('call 0x%X' % old, va), asm('call 0x%X' % rsym[stub], va), tag)
+    # cutscene bars (adaptive: even heights) and subtitles (inside the bottom bar, on a translucent backing)
+    patch(0x5DCAF8, asm('call 0x5E3803', 0x5DCAF8), asm('call 0x%X' % rsym['hud_bars_stub'], 0x5DCAF8), 'even cutscene bars')
+    for va in (0x11B9D3, 0x11BAF5):
+        tpatch(va, asm('call 0x5DBB55', va), asm('call 0x%X' % rsym['hud_sub_stub'], va), 'subtitle backing')
+    # helicopter rotor spin-up / wind-down were fixed steps per frame (twice as fast at 60 FPS): now per unit of time
+    for va, old, stub in ((0x13A6D8, 'f30f5805ec382b00', 'hud_rotor_up_stub'), (0x444B8, 'f30f5805ec382b00', 'hud_rotor_up_stub'),
+                          (0x13A6EA, 'f30f5805883e2b00', 'hud_rotor_rc_stub'), (0x13A601, 'f30f100530382b00', 'hud_rotor_down_stub')):
+        tpatch(va, bytes.fromhex(old), asm('call 0x%X' % rsym[stub], va) + b'\x90' * 3, 'rotor timing')
+    # calibration screen: the sample weapon gets the real frame in place of four hand-drawn box lines the HUD never had
+    patch(0x5E49D8, bytes.fromhex('68f7c261ff536800000040'),
+          asm('call 0x%X' % rsym['hud_cal_rim_stub'], 0x5E49D8) + jmp(0x5E49DD, 0x5E4A86) + b'\x90', 'calibration weapon frame')
+    build.radar_sym = rsym
+    print('radar: %d bytes at 0x%X' % (len(radar), RADAR_VA))
 
     # ---- region / media safety (same three edits as the RadMod XBE): certificate allowed-media = any, region = all,
     # certificate flag word 0x35C = 2, and the media check at VA 0x195AF7 (jge) becomes an unconditional jump.

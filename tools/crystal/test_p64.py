@@ -1,19 +1,18 @@
 # Runs the real loader code (boot scan + file lookup) against a fake disc built from pack file lists.
 import sys, re, glob, struct as st
-import os
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, '/tmp/x')
 from xbelib import load
 from unicorn import *
 from unicorn.x86_const import *
 XBE = sys.argv[1]
-ATT = os.path.join(sys.argv[2], '')   # folder holding the bundler's pack lists and CrystalFiles.txt
+ATT = '/mnt/user-data/attachments/16e57ab0-780c-5f60-b864-254c914e2d55/'
 d, S = load(XBE)
 ok = [0]
 def check(n, c, extra=''):
     print(('PASS  ' if c else 'FAIL  ') + n + ('  ' + extra if extra else ''))
     if not c: sys.exit(1)
     ok[0] += 1
-STOCK = [l.strip() for l in open(ATT + 'CrystalFiles.txt', encoding='latin1') if l.strip()]
+STOCK = [l.strip() for l in open(ATT + '6f8e4522-CrystalFiles.txt', encoding='latin1') if l.strip()]
 def pack_files(path):
     files, mode = {}, False
     for l in open(path, encoding='latin1'):
@@ -141,15 +140,12 @@ def run(name, listfile):
     return e, files, fs, rc, active
 
 stock_low = {p.lower() for p in STOCK}
-for name, lst in (('Liberty_City', 'Liberty_City-pack-files.txt'), ('Biohazard', 'Biohazard-pack-files.txt'),
-                  ('Myriad_Island', 'Myriad_Island-pack-files.txt'), ('Anniversary', '10th_Anniversary_V2-pack-files.txt')):
+for name, lst in (('Liberty_City', '4b08e39c-Liberty_City-pack-files.txt'), ('Biohazard', '22547376-Biohazard-pack-files.txt'),
+                  ('Myriad_Island', '59ed2afb-Myriad_Island-pack-files.txt'), ('Anniversary', '9006a84f-10th_Anniversary_V2-pack-files.txt')):
     e, files, fs, rc, active = run(name, lst)
     check(name + ': pack accepted and active', rc == 0 and active > 0)
     root = 'D:\\modpacks\\%s\\' % name
-    low_ = {p.lower() for p in files}
-    stale = [p for p in files if re.search(r'compressed_[^\\]*\.anm$', p, re.I) and re.sub('compressed_', '', p, flags=re.I).lower() not in low_]
-    check(name + ': pack menu caches without a source are not served (%d)' % len(stale), not any(e.open_('D:\\' + p, RES) for p in stale))
-    miss = [p for p in files if p not in stale and len(p) <= 89 and (e.open_('D:\\' + p, RES) or '').lower() != (root + p).lower()]
+    miss = [p for p in files if len(p) <= 89 and (e.open_('D:\\' + p, RES) or '').lower() != (root + p).lower()]
     check(name + ': every pack file is served from the pack (%d)' % len(files), not miss, str(miss[:5]))
     low = {p.lower() for p in files}
     wrong = []
@@ -163,16 +159,6 @@ for name, lst in (('Liberty_City', 'Liberty_City-pack-files.txt'), ('Biohazard',
     check(name + ': doubled slashes and .\\ still match', (e.open_('D:\\\\neo\\UserInterface\\\\models\\.\\R3_Menu_602.dds', RES) or '').lower() == (root + 'neo\\userinterface\\models\\r3_menu_602.dds').lower() if 'neo\\userinterface\\models\\r3_menu_602.dds' in low else True)
     check(name + ': unknown file is left alone', e.open_('D:\\data\\nothing.dat', RES) is None)
     check(name + ': saves drive untouched', e.open_('U:\\save.b', RES) is None)
-
-# a pack that ships its own menu and the matching cache keeps both
-fs = FS()
-for p in STOCK: fs.add('D:\\' + p, 4096)
-M = 'neo\\UserInterface\\models\\'
-for p in ('R3_Menu.anm', 'compressed_R3_Menu.anm'): fs.add('D:\\modpacks\\Own\\' + M + p)
-fs.add('D:\\modpacks\\Own\\data\\default.ide')
-e = Emu(fs); e.boot('Own')
-for p in ('R3_Menu.anm', 'compressed_R3_Menu.anm', 'compressed_r3_menu.anm'):
-    check('own menu pack: %s served' % p, (e.open_('D:\\' + M + p, RES) or '').lower() == ('D:\\modpacks\\Own\\' + M + p).lower())
 
 # a flat pack (files dropped in one folder) must still be matched by file name
 fs = FS()

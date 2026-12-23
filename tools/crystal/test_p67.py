@@ -1,6 +1,6 @@
 # Running towards the camera: the direction is held while the camera swings behind.
-import os, sys, math, struct as st
-exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'test_p49.py')).read().split("RUN, SPR = 0.09, 0.14")[0])
+import sys, math, struct as st
+exec(open('/tmp/w/test_p49.py').read().split("RUN, SPR = 0.09, 0.14")[0])
 PAD, CMN = 0x441070, 0x5EC749
 def pad(e, x, y):
     e.uc.mem_write(PAD, st.pack('<hh', x, y)); e.call(CMN, eax=PAD)

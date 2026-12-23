@@ -1,11 +1,10 @@
-import os
 import sys, struct
-sys.argv = ['x', sys.argv[1], 'none']; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.argv = ['x', sys.argv[1], 'none']; sys.path.insert(0, '/tmp/w')
 import test_saver as T
 X = T.x; ok = 0
 def check(n, c): 
     global ok; print(('PASS  ' if c else 'FAIL  ') + n); assert c, n; ok += 1
-hud = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'hud720.ini'), 'rb').read()
+hud = open('/tmp/w/hud720.ini', 'rb').read()
 for mode in (0, 5, 7):
     e = T.SEmu(X, None); e.w32(0x5d408c, mode); e.call(0x5E1426, eax=0, max_ins=8000000); f = bytes(e.fileb)
     check('new file (mode %d): created complete, stock saver accepts' % mode, e.reg(T.UC_X86_REG_EAX) == 1 and len(f) == 0x1F70 + 58 + 0x1BC0 - 0x1BC0 + (len(f) - 0x1F70 - 58) and len(f) > 0x1F70 + 58 and e.created)

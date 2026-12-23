@@ -77,7 +77,7 @@ def squeeze_case(shrink):
     def put(R, th=0.5, ph=0.3):
         v = (R*math.cos(ph)*math.cos(th), R*math.cos(ph)*math.sin(th), R*math.sin(ph))
         setv(e, CAM + 0x174, tuple(P[i]+v[i] for i in range(3)))
-    for _ in range(5): put(6.0); e.call(ORB, ebp=FR, ebx=CAM, stop=0x730F9)
+    for _ in range(160): put(6.0); e.call(ORB, ebp=FR, ebx=CAM, stop=0x730F9)
     e.fake[0x947E1] = 127
     for _ in range(10): put(6.0); e.call(ORB, ebp=FR, ebx=CAM, stop=0x730F9)
     e.fake[0x947E1] = 0
@@ -88,7 +88,7 @@ def squeeze_case(shrink):
 (az, ph, R), th0 = squeeze_case(1.0); dyaw_free = wrap(az - 0.5)
 (az2, ph2, R2), _ = squeeze_case(0.5); dyaw_sq = wrap(az2 - 0.5)
 check('pitch offset was built up before the squeeze', abs(th0) > 0.05, '%.3f' % th0)
-check('squeeze: camera pitch follows the game (offset ignored)', abs(ph2 - 0.3) < 5e-3, '%.4f vs %.4f' % (ph2, ph))
+check('squeeze: the chosen pitch is kept (never locked out)', abs(ph2 - ph) < 5e-3, '%.4f vs %.4f' % (ph2, ph))
 check('squeeze: yaw speed reduced', abs(dyaw_sq) < 0.5 * abs(dyaw_free) and abs(dyaw_sq) > 0, '%.4f vs %.4f' % (dyaw_sq, dyaw_free))
 check('squeeze: radius preserved', abs(R2 - 3.0) < 5e-3)
 # mild shrink (R*0.9) is not treated as collision

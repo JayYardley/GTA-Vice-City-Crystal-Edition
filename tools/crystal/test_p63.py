@@ -1,4 +1,3 @@
-import os
 import sys, math, struct as st
 sys.argv = [sys.argv[0], sys.argv[1], sys.argv[2]]
 exec(open('test_p49.py').read().split("RUN, SPR = 0.09, 0.14")[0])
@@ -32,7 +31,7 @@ t = {k: side(k) for k in (1, 4, 10)}; check('looser setting settles behind later
 
 # ---- FOV hook
 import importlib, build_crystal as B
-P38 = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'Crystal-P38-HUD.xbe'), 'rb').read(); B.build(P38); A = dict(B.build.map)
+P38 = open('/mnt/user-data/uploads/Crystal-P38-HUD.xbe', 'rb').read(); B.build(P38); A = dict(B.build.map)
 def fov(mode, set_, stock=70.0):
     e = new(x49); e.w8(FOVB, set_); e.w32(CAM + 0xC, mode); e.uc.mem_write(CAM + 0xB4, st.pack('<f', stock))
     e.call(0x730FC, ebx=CAM, stop=0x73102)

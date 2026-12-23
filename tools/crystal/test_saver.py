@@ -1,6 +1,5 @@
-import os
 import sys, struct
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0,'.')
 from test_p39_fps import Emu, STACK, KERN
 from unicorn.x86_const import *
 x = open(sys.argv[1],'rb').read()

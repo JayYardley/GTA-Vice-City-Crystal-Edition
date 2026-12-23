@@ -1,11 +1,10 @@
-import os
 import sys, struct
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, '/tmp/w')
 from test_legacy import *
 import capstone
 xbe = open(sys.argv[1], 'rb').read()
 import build_crystal as B
-B.build(open(sys.argv[2] if len(sys.argv) > 2 else os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'Crystal-P38-HUD.xbe'), 'rb').read(), **B.parse_parts('case,ammo,accel,stick')); A = dict(B.build.map)
+B.build(open(sys.argv[2] if len(sys.argv) > 2 else '/mnt/user-data/uploads/Crystal-P38-HUD.xbe', 'rb').read(), **B.parse_parts('case,ammo,accel,stick')); A = dict(B.build.map)
 ok = [0]
 def check(n, c, d=''):
     print(('PASS  ' if c else 'FAIL  ') + n + ('  ' + d if d else '')); assert c, n; ok[0] += 1
@@ -28,14 +27,14 @@ def cstr(e, a): return bytes(e.uc.mem_read(a, 40)).split(b'\0')[0]
 e = new(xbe)
 MAP = hook_target(e, 0x5DCB32); LBL = hook_target(e, 0x5DCBEC); VAL = hook_target(e, 0x5DCC42); HND = hook_target(e, 0x5DCB84); HGT = hook_target(e, 0x5E8139)
 # mapper
-for edx, want in zip(range(1, 17), [12, 13, 14, 15, 4, 5, 6, 7, 8, 9, 16, 17, 10, 11, 2, 0]):
+for edx, want in zip(range(1, 19), [12, 13, 14, 15, 4, 5, 6, 7, 8, 9, 16, 17, 18, 19, 10, 11, 2, 0]):
     e = new(xbe)
     eip = run(e, MAP, [KERN + 0x300], regs={UC_X86_REG_EDX: edx}, mem={STACK + 0x70000: KERN + 0x300}, count=100)
     e.uc.mem_write(KERN + 0x300, b'\xc3')
     check('mapper row %d -> %d' % (edx, want), e.reg(UC_X86_REG_EAX) == want, str(e.reg(UC_X86_REG_EAX)))
 # row count
 e = new(xbe)
-i = next(cs.disasm(bytes(e.uc.mem_read(0x5DE814, 3)), 0x5DE814)); check('row count add 16', i.mnemonic == 'add' and i.op_str == 'eax, 0x10', i.op_str)
+i = next(cs.disasm(bytes(e.uc.mem_read(0x5DE814, 3)), 0x5DE814)); check('row count add 18', i.mnemonic == 'add' and i.op_str == 'eax, 0x12', i.op_str)
 # label 11
 e = new(xbe)
 eip = run(e, LBL, [0x5D8615], regs={UC_X86_REG_EAX: 11})
@@ -99,7 +98,9 @@ for rid in (13, 14, 15):
 # settings-load hook feeds trails from the ini flag
 for fl, want in ((0x1E, 1), (0x0E, 0)):
     e = new(xbe); e.uc.mem_write(B.FLG, bytes([fl])); e.uc.mem_write(0x2C5258, b'\x07')
-    eip = run(e, 0x1837F1, [0x1837F9], count=50)
+    e.w8(0x440E7A, 0); e.w32(0x440E7C, 2)
+    eip = run(e, 0x1837F1, [0x1837F9], regs={UC_X86_REG_EDI: OBJ}, count=50)
+    check('settings load: the loaded block takes the live HUD and radar', (e.r8(OBJ + 0x1C), e.r32(OBJ + 0x18)) == (0, 2))
     check('settings load: FLG 0x%X -> trails %d' % (fl, want), eip == 0x1837F9 and bytes(e.uc.mem_read(0x2C5258, 1)) == bytes([want]))
 # title text hook
 call = bytes(e.uc.mem_read(0x1A8E4B, 5)); tgt = (0x1A8E4B + 5 + struct.unpack('<i', call[1:])[0]) & 0xFFFFFFFF

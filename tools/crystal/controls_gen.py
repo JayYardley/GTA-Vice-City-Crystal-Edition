@@ -1,0 +1,78 @@
+"""The remappable rows, in menu order, and the [Controls] section of CrystalHD.ini.
+Action numbers index the game's own action table (names at 0x2C7168); actions the game declares as '@other' follow
+automatically, so each row only lists the base ones."""
+# (set, key, menu label, group for swapping (0 = may share a button), [actions])
+ROWS = [
+    (0, 'FootFire', 'Fire / attack', 1, [0]),
+    (0, 'FootAim', 'Aim / target', 1, [13]),
+    (0, 'FootSprint', 'Sprint', 1, [9]),
+    (0, 'FootJump', 'Jump', 1, [7]),
+    (0, 'FootCrouch', 'Crouch', 1, [8]),
+    (0, 'FootEnterExit', 'Enter / exit vehicle', 1, [10]),
+    (0, 'FootNextWeapon', 'Next weapon', 1, [2, 17]),
+    (0, 'FootPrevWeapon', 'Previous weapon', 1, [1, 18]),
+    (0, 'FootHolster', 'Holster weapon', 1, [3]),
+    (0, 'FootPickUp', 'Pick up', 1, [4]),
+    (0, 'FootCamera', 'Change camera', 1, [11]),
+    (0, 'FootCameraBehind', 'Camera behind you', 1, [12]),
+    (0, 'FootLookBehind', 'Look behind', 1, [14]),
+    (0, 'FootPhone', 'Answer phone', 0, [132]),
+    (0, 'SniperZoomIn', 'Sniper zoom in', 2, [20]),
+    (0, 'SniperZoomOut', 'Sniper zoom out', 2, [21]),
+    (1, 'CarAccelerate', 'Accelerate', 3, [25]),
+    (1, 'CarBrake', 'Brake / reverse', 3, [26]),
+    (1, 'CarHandbrake', 'Handbrake', 3, [27]),
+    (1, 'CarFire', 'Drive-by / fire', 3, [24]),
+    (1, 'CarHorn', 'Horn', 3, [37]),
+    (1, 'CarRadio', 'Radio station', 3, [32]),
+    (1, 'CarSideMission', 'Side mission', 3, [38]),
+    (1, 'CarSpecial', 'Tank / firetruck fire', 0, [45]),
+    (1, 'BikeView', 'Bike wheelie view', 0, [61]),
+    (2, 'AirThrottleUp', 'Throttle up', 4, [74]),
+    (2, 'AirThrottleDown', 'Throttle down', 4, [75]),
+    (2, 'AirGuns', 'Guns', 4, [73]),
+    (2, 'AirRockets', 'Rockets', 4, [79]),
+    (2, 'AirRadio', 'Radio station', 4, [82]),
+    (2, 'AirSideMission', 'Side mission', 4, [81]),
+]
+SETS = ['On Foot', 'Vehicle', 'Aircraft']
+# control number (= index into the pad state) -> (name in the menu, name in the ini)
+BUTTONS = {18: ('A', 'A'), 19: ('B', 'B'), 16: ('X', 'X'), 17: ('Y', 'Y'), 7: ('Black', 'Black'), 5: ('White', 'White'),
+           4: ('Left trigger', 'LT'), 6: ('Right trigger', 'RT'), 8: ('D-pad up', 'Up'), 9: ('D-pad down', 'Down'),
+           10: ('D-pad left', 'Left'), 11: ('D-pad right', 'Right'), 20: ('Left stick click', 'LS'),
+           21: ('Right stick click', 'RS'), 15: ('Back', 'Back')}
+WIDTH = 7      # every value is padded to this, so the section never changes length
+
+
+def template():
+    """the section with every row on Default, and where each row's value starts"""
+    t = (b'; 720p anti-aliasing. 0 = off, 1 = on (smoother edges, lower frame rate).\r\n'
+         b'; Also set in Crystal Config > Game. 480p always has it.\r\n'
+         b'AntiAliasing=')
+    aa = len(t)
+    t += (b'0\r\n'
+         b'[Controls]\r\n'
+         b'; Controller mapping, also set in Crystal Config > Controls.\r\n'
+         b"; Default = the game's own button. Or: A B X Y Black White LT RT\r\n"
+         b'; Up Down Left Right (D-pad), LS RS (stick clicks) or Back.\r\n')
+    where = []
+    head = ['On foot', 'Vehicle', 'Aircraft']
+    for s, key, label, grp, acts in ROWS:
+        t += ('; %s: %s.\r\n%s=' % (head[s], label.lower(), key)).encode()
+        where.append(len(t))
+        t += b'Default\r\n'
+    return t, where, aa
+
+
+def header():
+    t, where, aa = template()
+    c = lambda s: '"%s"' % s.replace('\\', '\\\\').replace('"', '\\"').replace('\r', '\\r').replace('\n', '\\n')
+    out = ['/* made by controls_gen.py - do not edit */', '#define AA_AT %d' % aa, '#define NROWS %d' % len(ROWS), '#define TPL_LEN %d' % len(t),
+           'static const char TPL[] = %s;' % c(t.decode()),
+           'static const struct { unsigned char set, group, n, act[2]; unsigned short at; const char *key, *label; } ROW[NROWS] = {']
+    for (s, key, label, grp, acts), at in zip(ROWS, where):
+        out.append('    { %d, %d, %d, { %d, %d }, %d, "%s=", "%s" },' % (s, grp, len(acts), acts[0], acts[-1], at, key, label))
+    out.append('};')
+    out.append('static const char *const BTN_NAME[24] = {%s};' % ', '.join('"%s"' % BUTTONS[i][0] if i in BUTTONS else '0' for i in range(24)))
+    out.append('static const char *const BTN_INI[24] = {%s};' % ', '.join('"%s"' % BUTTONS[i][1] if i in BUTTONS else '0' for i in range(24)))
+    return '\n'.join(out) + '\n'

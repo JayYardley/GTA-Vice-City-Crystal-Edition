@@ -1,6 +1,5 @@
-import os
 import sys, struct
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, '/tmp/w')
 from test_legacy import *
 import test_legacy as T
 xbe = open(sys.argv[1], 'rb').read()
