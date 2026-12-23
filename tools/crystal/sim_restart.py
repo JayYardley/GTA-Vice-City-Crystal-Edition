@@ -183,7 +183,7 @@ class Console:
 
     def state(s):
         e = s.e
-        return dict(aa=e.r8(0x600F4E), fps=e.r8(0x600F40) >> 1 & 1, camera=e.r8(0x600F40) >> 2 & 1, deadzone=e.r8(0x600F40) >> 3 & 1,
+        return dict(aa=e.r8(0x600F4E), shoulder=e.r8(0x600F4F), fps=e.r8(0x600F40) >> 1 & 1, camera=e.r8(0x600F40) >> 2 & 1, deadzone=e.r8(0x600F40) >> 3 & 1,
                     trails=e.r8(0x2C5258), speed=e.r8(0x600F41), fov=e.r8(0x600F42), follow=e.r8(0x600F43),
                     render=e.r8(0x600F44), ped=e.r8(0x600F45), traffic=e.r8(0x600F46),
                     brightness=e.r32(0x5A4BE0), subtitles=e.r8(0x5A4BDC), hud=e.r8(0x440E7A), radar=e.r32(0x440E7C),

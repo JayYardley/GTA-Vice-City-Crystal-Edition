@@ -44,6 +44,8 @@ static int dflt(int r) { return (int)TABLE[ROW[r].act[0]]; }
 static int effective(int r) { return val[r] ? val[r] - 1 : dflt(r); }
 static void assign(int r, int c) { val[r] = (unsigned char)(c == dflt(r) || !is_button(c) ? 0 : c + 1); }
 
+#include "ots.c"
+
 /* ------------------------------------------------------------------------------------------------ CrystalHD.ini */
 typedef int (__attribute__((stdcall)) *NtCreate)(void **, unsigned, void *, void *, void *, unsigned, unsigned, unsigned,
                                                  unsigned);
@@ -85,6 +87,7 @@ __attribute__((used)) int ctl_write(void *h)
         for (i = 0; i < 7; i++) buf[ROW[r].at + i] = *s ? *s++ : ' ';
     }
     buf[AA_AT] = AA ? '1' : '0';
+    buf[OTS_AT] = OTS_ON ? '1' : '0';
     return ini_io(h, CTL_INI_AT, buf, TPL_LEN, 1);
 }
 
@@ -113,13 +116,18 @@ static void line(const char *s, const char *end, unsigned *seen)
     }
 }
 
-static void aa_line(const char *s, const char *end)
+/* "Key=1" turns a flag on; anything else leaves it off */
+static void flag_line(const char *s, const char *end, const char *k, volatile unsigned char *flag)
 {
-    const char *k = "AntiAliasing=";
     while (*k && s < end && *s == *k) { k++; s++; }
     if (*k) return;
     while (s < end && *s == ' ') s++;
-    if (s < end && *s == '1' && (s + 1 >= end || s[1] == ' ' || s[1] == '\r' || s[1] == ';')) AA = 1;
+    if (s < end && *s == '1' && (s + 1 >= end || s[1] == ' ' || s[1] == '\r' || s[1] == ';')) *flag = 1;
+}
+static void flag_lines(const char *s, const char *end)
+{
+    flag_line(s, end, "AntiAliasing=", (volatile unsigned char *)0x600F4E);
+    flag_line(s, end, "ShoulderCamera=", (volatile unsigned char *)0x600F4F);
 }
 
 __attribute__((used)) void ctl_load(void)
@@ -131,6 +139,7 @@ __attribute__((used)) void ctl_load(void)
     for (r = 0; r < NROWS; r++) val[r] = 0;
     state = 0; swapped = 0;
     AA = 0;
+    OTS_ON = 0;
     h = ini_open(0x80100000, 1, 1, 0x60);
     if (h) {
         while (at < INI_FROM + INI_SPAN) {
@@ -139,12 +148,12 @@ __attribute__((used)) void ctl_load(void)
             else break;
             at += got;
             for (i = 0; i < got; i++) {
-                if (chunk[i] == '\n') { line(ln, ln + n, &seen); aa_line(ln, ln + n); n = 0; }
+                if (chunk[i] == '\n') { line(ln, ln + n, &seen); flag_lines(ln, ln + n); n = 0; }
                 else if (n < (int)sizeof ln) ln[n++] = chunk[i];
             }
         }
         line(ln, ln + n, &seen);
-        aa_line(ln, ln + n);
+        flag_lines(ln, ln + n);
         (*(NtClose_t *)0x28DF6C)(h);
     }
     loaded = 1;

@@ -53,7 +53,7 @@ def quiet(e):
     return e
 def key(block, k): return block.split(b'\r\n' + k + b'=')[1].split(b'\r\n')[0]
 
-ROWS = (9, 6, 9)   # settings + Mod Hub + Restart
+ROWS = (9, 7, 9)   # settings + Mod Hub + Restart
 for tab, n in enumerate(ROWS):
     e = quiet(game()); at(e, tab, 0); seen = []
     for _ in range(n): press(e, 1); seen.append(e.r8(SEL))
@@ -82,9 +82,9 @@ def stepping(tab, row, mem, values, start, name, inikey=None, fmt=None):
     f = quiet(game()); at(f, tab, row); f.ini = None; press(f, 3)
     check('%s: failed save puts the value back' % name, f.r8(mem) == start and f.r8(FAIL_) == 1, f.r8(mem))
     return e
-stepping(1, 1, SPDB, list(range(3, 28)), 10, 'camera speed', b'CameraSpeed', lambda v: b'%03d' % (v * 10))
-stepping(1, 2, FOLB, list(range(1, 11)), 6, 'camera follow', b'CameraFollow', lambda v: b'%02d' % v)
-stepping(1, 3, FOVB, [70, 75, 80, 85, 90], 70, 'FOV', b'Fov', lambda v: b'%02d' % v)
+stepping(1, 2, SPDB, list(range(3, 28)), 10, 'camera speed', b'CameraSpeed', lambda v: b'%03d' % (v * 10))
+stepping(1, 3, FOLB, list(range(1, 11)), 6, 'camera follow', b'CameraFollow', lambda v: b'%02d' % v)
+stepping(1, 4, FOVB, [70, 75, 80, 85, 90], 70, 'FOV', b'Fov', lambda v: b'%02d' % v)
 stepping(2, 2, RDB, list(range(100, 181, 10)), 100, 'render distance', b'RenderDistance', lambda v: b'%03d' % v)
 stepping(2, 3, PDB, list(range(50, 201, 25)), 100, 'ped density', b'PedDensity', lambda v: b'%03d' % v)
 stepping(2, 4, TDB, [50, 75, 100, 125, 150], 100, 'traffic density', b'TrafficDensity', lambda v: b'%03d' % v)

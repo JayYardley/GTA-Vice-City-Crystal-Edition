@@ -51,6 +51,11 @@ def template():
          b'AntiAliasing=')
     aa = len(t)
     t += (b'0\r\n'
+         b'; Over-the-shoulder view on the closest camera zoom (White button). 0 = off, 1 = on.\r\n'
+         b'; Needs ModernCamera=1. Also set in Crystal Config > Camera.\r\n'
+         b'ShoulderCamera=')
+    ots = len(t)
+    t += (b'0\r\n'
          b'[Controls]\r\n'
          b'; Controller mapping, also set in Crystal Config > Controls.\r\n'
          b"; Default = the game's own button. Or: A B X Y Black White LT RT\r\n"
@@ -61,13 +66,13 @@ def template():
         t += ('; %s: %s.\r\n%s=' % (head[s], label.lower(), key)).encode()
         where.append(len(t))
         t += b'Default\r\n'
-    return t, where, aa
+    return t, where, aa, ots
 
 
 def header():
-    t, where, aa = template()
+    t, where, aa, ots = template()
     c = lambda s: '"%s"' % s.replace('\\', '\\\\').replace('"', '\\"').replace('\r', '\\r').replace('\n', '\\n')
-    out = ['/* made by controls_gen.py - do not edit */', '#define AA_AT %d' % aa, '#define NROWS %d' % len(ROWS), '#define TPL_LEN %d' % len(t),
+    out = ['/* made by controls_gen.py - do not edit */', '#define AA_AT %d' % aa, '#define OTS_AT %d' % ots, '#define NROWS %d' % len(ROWS), '#define TPL_LEN %d' % len(t),
            'static const char TPL[] = %s;' % c(t.decode()),
            'static const struct { unsigned char set, group, n, act[2]; unsigned short at; const char *key, *label; } ROW[NROWS] = {']
     for (s, key, label, grp, acts), at in zip(ROWS, where):

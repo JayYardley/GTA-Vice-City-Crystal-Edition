@@ -108,6 +108,7 @@ Options marked **\*** apply after a restart. **Restart Game** is at the bottom o
 | Display | HUD, Subtitles | On, Off | On |
 | Display | Cutscene Bars | Original, Adaptive, Off | Adaptive |
 | Camera | Camera Mode | Vanilla, Modern | Modern |
+| Camera | Shoulder Camera (experimental) | Off, On | Off |
 | Camera | Camera Speed | 0.3x to 2.7x | 1.0x |
 | Camera | Camera Follow | 1 (loose) to 10 (tight) | 6 |
 | Camera | FOV | 70 to 90 | 70 |

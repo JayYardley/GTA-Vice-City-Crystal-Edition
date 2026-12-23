@@ -14,7 +14,6 @@ Build (from `tools/crystal`):
 - Helicopter rotor spin-up and wind-down scaled by time step.
 
 ## Open
-- Helicopter feels too quick and responsive in free roaming: cause not found.
 - Helicopter gun camera jitter.
 - Calibration mission-title sample 1:1.
 - Camera views (over-the-shoulder, first-person aim): ideas only.

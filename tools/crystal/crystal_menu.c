@@ -18,6 +18,7 @@
 #define HSEL  U8(0x600F4B)
 #define FAIL  U8(0x600F4C)      /* last save failed */
 #define PICKED U8(0x600F4D)     /* a pack was chosen: remind to restart */
+#define OTSV  U8(0x600F4F)      /* shoulder camera (ots.c; controls.c keeps it in the ini) */
 #define AAV   U8(0x600F4E)      /* 720p anti-aliasing (controls.c keeps it in the ini) */
 
 /* option bytes owned by Crystal (see build_crystal.py) */
@@ -64,13 +65,13 @@ int ctl_tick(int *r);
 #define T_CTL 3                 /* its rows are: which set, one per action, Reset to Default */
 
 /* ------------------------------------------------------------------------------------------------ settings */
-enum { I_CAL, I_RES, I_BRT, I_RADAR, I_HUD, I_SUB, I_CUT, I_CAM, I_SPD, I_FOL, I_FOV,
+enum { I_CAL, I_RES, I_BRT, I_RADAR, I_HUD, I_SUB, I_CUT, I_CAM, I_OTS, I_SPD, I_FOL, I_FOV,
        I_FPS, I_AA, I_RD, I_PED, I_TRF, I_TRL, I_DZ, I_HUB, I_RST, I_END = 255 };
 enum { K_ACT, K_RADIO, K_BAR, K_HUB };
 
 static const unsigned char TABS[3][9] = {
     { I_CAL, I_RES, I_BRT, I_RADAR, I_HUD, I_SUB, I_CUT, I_END },
-    { I_CAM, I_SPD, I_FOL, I_FOV, I_END },
+    { I_CAM, I_OTS, I_SPD, I_FOL, I_FOV, I_END },
     { I_FPS, I_AA, I_RD, I_PED, I_TRF, I_TRL, I_DZ, I_END },
 };
 static const char *const TAB_NAME[NTABS] = { "Display", "Camera", "Game", "Controls" };
@@ -85,6 +86,7 @@ static const struct { const char *label, *help; unsigned char kind, n; const cha
     [I_SUB]   = { "Subtitles", "Subtitles: text for spoken lines.", K_RADIO, 2, { "On", "Off" } },
     [I_CUT]   = { "Cutscene Bars", "Cutscene Bars: black bars during cutscenes.", K_RADIO, 3, { "Original", "Adaptive", "Off" } },
     [I_CAM]   = { "Camera Mode", "Camera Mode: Modern lets the right stick orbit freely.", K_RADIO, 2, { "Vanilla", "Modern" } },
+    [I_OTS]   = { "Shoulder Camera", "Shoulder Camera: over the shoulder on the closest zoom (Modern).", K_RADIO, 2, { "Off", "On" } },
     [I_SPD]   = { "Camera Speed", "Camera Speed: right stick turn speed in Modern mode.", K_BAR, 25, {0} },
     [I_FOL]   = { "Camera Follow", "Camera Follow: how tightly the camera follows you.", K_BAR, 10, {0} },
     [I_FOV]   = { "FOV", "FOV: how wide the view is in normal play.", K_BAR, 5, {0} },
@@ -118,6 +120,7 @@ static int get(const unsigned *st, int id)
     case I_SUB:   return U8(0x5A4BDC) ? 0 : 1;
     case I_CUT:   return clampi(U8(0x5D4C7F), 0, 2);
     case I_CAM:   return (FLG >> 2) & 1;
+    case I_OTS:   return OTSV ? 1 : 0;
     case I_SPD:   return clampi((int)SPD - 3, 0, 24);
     case I_FOL:   return clampi((int)FOL - 1, 0, 9);
     case I_FOV:   return clampi(((int)FOVV - 70) / 5, 0, 4);
@@ -176,6 +179,7 @@ static int set(unsigned *st, int id, int v)
         break;
     }
     case I_CAM:   flip(TOG4_FN); break;
+    case I_OTS:   put(&OTSV, v, 0); break;
     case I_SPD:   put(&SPD, v + 3, 0); break;
     case I_FOL:   put(&FOL, v + 1, 0); break;
     case I_FOV:   put(&FOVV, 70 + 5 * v, 0); break;

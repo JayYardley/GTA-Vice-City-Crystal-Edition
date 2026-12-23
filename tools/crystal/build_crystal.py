@@ -1988,6 +1988,7 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
     place(CTL_VA, ctl, 'controller mapping')
     assert [csym['ctl_entry']] == [CTL_VA]
     tpatch(0x178909, bytes.fromhex('8b0496c9c3'), jmp(0x178909, csym['ctl_lookup']), 'button lookup')
+    tpatch(0x81721, asm('call 0x81B51', 0x81721), asm('call 0x%X' % csym['ots_stub'], 0x81721), 'shoulder camera')
     tpatch(0x93B96, asm('call 0x93EA6', 0x93B96), asm('call 0x%X' % csym['ctl_pad'], 0x93B96), 'pad update')
     build.ctl_sym = csym
     print('controls: %d bytes at 0x%X' % (len(ctl), CTL_VA))
