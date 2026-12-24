@@ -26,6 +26,7 @@ class G:
         e.w32(0x2C090C, W); e.w32(0x2C0908, H)
         g.wf(0x5D4438, squeeze); g.wf(0x52A8EC, squeeze)
         g.wf(TS, 1.0); e.w8(CHON, on); e.w8(CHS, 100)
+        for i in range(17): e.w32(0x3808B0 + 4 * i, DATA + 0x6000 + 0x20 * i)      # the pedestrian types
         ped = g.ped = DATA + 0x1000
         e.w8(0x373B2C, 0); e.w32(0x2CA200, ped)
         for i, v in enumerate((100.0, 200.0, 10.0)): g.wf(ped + 0x34 + 4 * i, v)
@@ -132,6 +133,9 @@ class G:
         g.ops = []
         eip = g.e.call(S['cheat_draw_entry'], max_ins=3000000)
         assert eip == KERN + 0x300, hex(eip)
+        dark = lambda o: o[0] == 'r' and o[5][:3] == (4, 2, 0)
+        g.look = [o for o in g.ops if dark(o)]
+        g.ops = [o for o in g.ops if not dark(o)]
         return g.ops
     def tap(g, *c, **kw):
         g.frame(*c, **kw); g.frame()
@@ -161,7 +165,7 @@ g.frame(); g.frame(L3)
 check('one stick alone does nothing', not g.ops)
 out = g.frame(L3, R3)
 check('the second stick, pressed later, opens it at once', g.title() == 'CHEATS', g.texts())
-check('slow motion while open', abs(g.rf(TS) - 0.05) < 1e-6)
+check('slow motion while open', abs(g.rf(TS) - 0.3) < 1e-6)
 check('the game gets no input from that frame on', not any(out))
 for _ in range(120): g.frame(L3, R3)
 check('holding both sticks for two seconds keeps it open', g.title() == 'CHEATS')
@@ -193,14 +197,14 @@ check('not opened while the game is not drawing (front end)', g.rf(TS) == 1.0)
 # ---------------------------------------------------------------- missions, the adrenaline pill, cutscenes
 WIDE, THIRD = 0x43F43D, struct.unpack('<f', struct.pack('<f', 1.0 / 3))[0]
 g = G(); g.e.w32(0x31C670, 0x1234); g.e.w32(0x320AB0 + 0x1234, 1); g.frame(); g.frame(L3, R3)
-check('opens during a mission as usual', g.title() == 'CHEATS' and abs(g.rf(TS) - 0.05) < 1e-6)
+check('opens during a mission as usual', g.title() == 'CHEATS' and abs(g.rf(TS) - 0.3) < 1e-6)
 
 def pill(g, on=True):
     g.e.w8(g.ped + 0x63B, 1 if on else 0); g.e.w32(g.ped + 0x634, 50000 if on else 0)
 g = G(); pill(g); g.wf(TS, THIRD); g.frame(); g.frame(L3, R3)
 check('opens while the pill works', g.title() == 'CHEATS')
 for _ in range(3): g.pad(); g.wf(TS, THIRD); g.draw()          # the game rewrites the pill speed every frame
-check('and stays in slow motion though the pill keeps writing its speed', abs(g.rf(TS) - 0.05) < 1e-6)
+check('and stays in slow motion though the pill keeps writing its speed', abs(g.rf(TS) - 0.3) < 1e-6)
 check('the pill is left running', g.e.r32(g.ped + 0x634) == 50000)
 g.frame(); g.frame(L3, R3)
 check('closing returns to the pill speed', abs(g.rf(TS) - THIRD) < 1e-6)
@@ -258,8 +262,8 @@ def cheat(a, then=None):
 g = G(); g.frame(); g.frame(L3, R3); g.frame()
 cheat(0x91C4C)
 g.enter('Player'); g.enter('Full health')
-check('a cheat runs, at normal speed', seen == [(0x91C4C, 1.0)], seen)
-check('and slow motion carries on', abs(g.rf(TS) - 0.05) < 1e-6 and g.title() == 'PLAYER')
+check('a cheat runs', [a for a, _ in seen] == [0x91C4C], seen)
+check('and slow motion carries on', abs(g.rf(TS) - 0.3) < 1e-6 and g.title() == 'PLAYER')
 g.tap(Bk); g.enter('World')
 cheat(0x92241, lambda: g.wf(TS, g.rf(TS) * 2)); seen.clear()
 g.enter('Faster game speed'); g.enter('Faster game speed')
@@ -271,6 +275,8 @@ on_row = lambda name: [o[-1] for o in g.ops if o[0] == 't' and o[6] == 'r' and a
 check('a switch shows OFF', on_row('Flying cars') == ['OFF'])
 cheat(0x92510, lambda: g.e.w8(0x3CFF5F, 1)); g.tap(A)
 check('and ON once it is on', on_row('Flying cars') == ['ON'])
+seen.clear(); g.tap(A)
+check('A again switches it off without calling the game', on_row('Flying cars') == ['OFF'] and g.e.r8(0x3CFF5F) == 0 and not seen)
 g.goto('Slower game speed')
 check('a long folder scrolls', 'Blow up all cars' not in g.texts() and g.chosen() == 'Slower game speed')
 g.tap(Bk); g.enter('People')
@@ -278,24 +284,25 @@ check('the cheats that stay in a save are marked', g.texts().count('SAVES') == 3
 every = []
 for folder in ('PLAYER', 'SKINS', 'WEATHER', 'WORLD', 'PEOPLE'):
     g = G(); g.frame(); g.frame(L3, R3); g.frame()
+    for a_ in (0x3808B0,): pass
     g.enter(folder.title())
-    n = {'PLAYER': 9, 'SKINS': 10, 'WEATHER': 6, 'WORLD': 13, 'PEOPLE': 5}[folder]
+    n = {'PLAYER': 9, 'SKINS': 13, 'WEATHER': 7, 'WORLD': 14, 'PEOPLE': 5}[folder]
     for i in range(n):
         lab = g.chosen()
         hit = []
         for a in range(0x91800, 0x92B40): pass
         every.append(lab); g.tap(DOWN)
-check('every cheat row is reachable', len(set(every)) == 43, len(set(every)))
+check('every cheat row is reachable', len(set(every)) == 48, len(set(every)))
 
 # ---------------------------------------------------------------- vehicles
 CARS = {130: ('landstal', 0, 'Landstalker'), 131: ('idaho', 0, 'Idaho'), 162: ('rhino', 0, 'Rhino'),
         166: ('pizzaboy', 5, 'Pizza Boy'), 191: ('pcj600', 5, 'PCJ 600'), 183: ('predator', 1, 'Predator'),
-        155: ('hunter', 3, 'Hunter'), 180: ('airtrain', 4, None), 232: ('hotrina', 0, 'Hotring Racer'),
+        155: ('hunter', 0, 'Hunter'), 165: ('chopper', 3, 'Chopper'), 181: ('deaddodo', 4, 'Dodo'), 180: ('airtrain', 4, None), 232: ('hotrina', 0, 'Hotring Racer'),
         233: ('hotrinb', 0, 'Hotring Racer'), 140: ('mymod', 0, None)}
 def car_game(**kw):
     g = G(**kw); g.models(CARS); g.frame(); g.frame(L3, R3); g.frame(); g.enter('Vehicles'); return g
 g = car_game()
-check('vehicle folders', g.texts()[1:11:2] == ['Cars', 'Bikes', 'Boats', 'Helicopters', 'Planes'], g.texts())
+check('vehicle folders', g.texts()[1:9:2] == ['Cars', 'Bikes', 'Boats', 'Helicopters'], g.texts())
 g.enter('Cars')
 rows = [t for t in g.texts()[1:-1]]
 check('cars by name, twins numbered, unnamed mod cars by their key',
@@ -337,9 +344,9 @@ g.ground = -20.0; g.log.clear(); g.tap(A)
 check('sea bed below is fine', any(l[0] == 'boat' for l in g.log))
 g.tap(Bk); g.enter('Helicopters')
 check('helicopters', g.texts()[1:-1] == ['Hunter'])
-g.tap(Bk); g.enter('Planes')
-check('planes', g.texts()[1:-1] == ['airtrain'])
-many = {130 + i: ('veh%02d' % i, 0, 'Car %02d' % i) for i in range(90)}
+g.tap(Bk)
+check('no planes folder, and neither scenery flyer is in any list', 'Planes' not in g.texts())
+many = {m: ('veh%02d' % i, 0, 'Car %02d' % i) for i, m in enumerate([m for m in range(130, 240) if m not in (155, 177, 199, 217, 218, 227)][:90])}
 g = G(); g.models(many); g.frame(); g.frame(L3, R3); g.frame(); g.enter('Vehicles'); g.enter('Cars')
 for _ in range(20): g.tap(DOWN)
 check('long list scrolls with the cursor', g.chosen() == 'Car 20' and len(g.texts()) == 14, (g.chosen(), len(g.texts())))

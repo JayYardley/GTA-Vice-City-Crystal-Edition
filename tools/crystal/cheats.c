@@ -9,6 +9,9 @@ typedef unsigned short u16;
 typedef unsigned int u32;
 typedef short s16;
 
+/* the module has outgrown its slot: these functions are linked higher up in .crx (build_crystal.py) */
+#define FAR       __attribute__((section(".text.far"), noinline))
+
 #define U8(a)   (*(volatile u8 *)(a))
 #define S8(a)   (*(volatile signed char *)(a))
 #define U16(a)  (*(volatile u16 *)(a))
@@ -25,7 +28,7 @@ typedef short s16;
 /* A game address the compiler must not fold into other arithmetic: the 1.1 port rewrites addresses as it finds them. */
 #define GAME(a) __extension__({ u32 g_; __asm__("movl $" #a ",%0" : "=r"(g_)); g_; })
 #define TIMESCALE F32(0x37394C)
-#define SLOW      0.05f
+#define SLOW      0.3f
 #define STYLE_STD 1
 
 /* control numbers = indices into the pad state */
@@ -60,49 +63,72 @@ static const u16 *text_get(const char *key)                                     
 }
 
 /* ------------------------------------------------------------------------------------------------ the menu's contents */
-enum { K_FOLDER, K_CHEAT, K_VEHICLES };
+enum { K_FOLDER, K_CHEAT, K_VEHICLES,
+       K_ARG,                                   /* full health: the routine takes "say so" as an argument */
+       K_RIOT, K_ATTACK, K_BIG, K_GIRLS,        /* one-way in the game; the menu puts back what they changed */
+       K_WEATHER_OFF, K_SPEED_OFF, K_SKIN };
 struct item { const char *label; u8 kind, sticky; u16 arg; u32 fn, flag; };
 struct folder { const char *title; const struct item *items; u8 n, parent; };
 
-enum { F_ROOT, F_VEHICLES, F_PLAYER, F_SKINS, F_WEATHER, F_WORLD, F_PEOPLE, F_LIST };
+enum { F_ROOT, F_VEHICLES, F_PLAYER, F_SKINS, F_WEATHER, F_WORLD, F_PEOPLE, F_MORE, F_LIST };
+enum { L_CARS = 0, L_BOATS = 1, L_HELIS = 3, L_BIKES = 5, L_PEDS = 9 };     /* what F_LIST is showing */
 
 #define DIR(l, to)        { l, K_FOLDER, 0, to, 0, 0 }
 #define VEH(l, type)      { l, K_VEHICLES, 0, type, 0, 0 }
 #define DO(l, fn)         { l, K_CHEAT, 0, 0, fn, 0 }
 #define SW(l, fn, flag)   { l, K_CHEAT, 0, 0, fn, flag }
-#define KEPT(l, fn, flag) { l, K_CHEAT, 1, 0, fn, flag }
+#define ACT(l, kind)      { l, kind, 0, 0, 0, 0 }
+#define SKIN(l, n)        { l, K_SKIN, 0, n, 0, 0 }
 
 static const struct item ROOT[] = {
     DIR("Vehicles", F_VEHICLES), DIR("Player", F_PLAYER), DIR("Skins", F_SKINS), DIR("Weather", F_WEATHER),
     DIR("World", F_WORLD), DIR("People", F_PEOPLE),
 };
-static const struct item VEHICLES[] = {                 /* the arg is the game's vehicle type */
-    VEH("Cars", 0), VEH("Bikes", 5), VEH("Boats", 1), VEH("Helicopters", 3), VEH("Planes", 4),
+/* no planes: the game's two plane models are scenery (building one crashes it), and "chopper" is the same */
+static const struct item VEHICLES[] = {
+    VEH("Cars", L_CARS), VEH("Bikes", L_BIKES), VEH("Boats", L_BOATS), VEH("Helicopters", L_HELIS),
 };
 static const struct item PLAYER[] = {
-    DO("Full health", 0x91C4C), DO("Full armour", 0x922C5), DO("Weapons: set 1", 0x9181E), DO("Weapons: set 2", 0x9198F),
-    DO("Weapons: set 3", 0x91AE7), DO("Wanted level up", 0x922FC), DO("Clear wanted level", 0x92353),
-    DO("Random outfit", 0x920AB), DO("Wasted", 0x92635),
+    { "Full health", K_ARG, 0, 0, 0x91C4C, 0 }, DO("Full armour", 0x922C5), DO("Weapons: set 1", 0x9181E),
+    DO("Weapons: set 2", 0x9198F), DO("Weapons: set 3", 0x91AE7), DO("Wanted level up", 0x922FC),
+    DO("Clear wanted level", 0x92353), DO("Random outfit", 0x920AB), DO("Wasted", 0x92635),
+};
+static const char *const SKIN_NAME[] = {
+    0, "igbuddy", "igcandy", "igken", "ighlary", "igjezz", "igphil", "igsonny", "igmerc", "igdick", "igdiaz",
+    "igbudy2", "ighlry2", "igmerc2", "igphil2", "igphil3", "igcolon", "igalscb", "igmike2", "igpercy", "courier",
+    "cmraman", "mserver", "floozya", "floozyb", "floozyc", "shootra", "shootrb", "sfrenda", "sfrendb",
+    "spandxa", "spandxb", "printra", "printrb", "printrc",
 };
 static const struct item SKINS[] = {                    /* on foot only, as the game has it */
-    DO("Lance Vance", 0x91FE9), DO("Candy Suxxx", 0x91FF5), DO("Ken Rosenberg", 0x92001), DO("Hilary King", 0x9200D),
-    DO("Jezz Torrent", 0x92019), DO("Phil Cassidy", 0x92025), DO("Sonny Forelli", 0x92031), DO("Mercedes", 0x9203D),
-    DO("Love Fist Dick", 0x92049), DO("Ricardo Diaz", 0x92055),
+    SKIN("Tommy (back to normal)", 0), SKIN("Lance Vance", 1), SKIN("Candy Suxxx", 2), SKIN("Ken Rosenberg", 3),
+    SKIN("Hilary King", 4), SKIN("Jezz Torrent", 5), SKIN("Phil Cassidy", 6), SKIN("Sonny Forelli", 7),
+    SKIN("Mercedes", 8), SKIN("Love Fist Dick", 9), SKIN("Ricardo Diaz", 10),
+    DIR("More characters", F_MORE), VEH("Street people", L_PEDS),
+};
+static const struct item MORE[] = {
+    SKIN("Lance Vance 2", 11), SKIN("Hilary King 2", 12), SKIN("Mercedes 2", 13), SKIN("Phil Cassidy 2", 14),
+    SKIN("Phil Cassidy 3", 15), SKIN("Colonel Cortez", 16), SKIN("Alex Shrub", 17), SKIN("Mike", 18),
+    SKIN("Percy", 19), SKIN("Courier", 20), SKIN("Cameraman", 21), SKIN("Server", 22), SKIN("Floozy 1", 23),
+    SKIN("Floozy 2", 24), SKIN("Floozy 3", 25), SKIN("Shooter 1", 26), SKIN("Shooter 2", 27), SKIN("Friend 1", 28),
+    SKIN("Friend 2", 29), SKIN("Spandex 1", 30), SKIN("Spandex 2", 31), SKIN("Printer 1", 32),
+    SKIN("Printer 2", 33), SKIN("Printer 3", 34),
 };
 static const struct item WEATHER[] = {
-    DO("Sunny", 0x92384), DO("Extra sunny", 0x923BB), DO("Cloudy", 0x923F5), DO("Rainy", 0x9242F), DO("Foggy", 0x92469),
-    SW("Fast clock", 0x924A3, 0x3CFC98),
+    ACT("Normal weather", K_WEATHER_OFF), DO("Sunny", 0x92384), DO("Extra sunny", 0x923BB), DO("Cloudy", 0x923F5),
+    DO("Rainy", 0x9242F), DO("Foggy", 0x92469), SW("Fast clock", 0x924A3, 0x3CFC98),
 };
 static const struct item WORLD[] = {
     DO("Blow up all cars", 0x92061), SW("Flying cars", 0x92510, 0x3CFF5F), SW("Flying boats", 0x92AD2, 0x3CFF65),
     SW("Cars drive on water", 0x92717, 0x3CFF64), SW("Perfect handling", 0x9254F, 0x3CFF60),
-    SW("Invisible cars", 0x924D1, 0x3CFF5E), SW("Big wheels", 0x9274C, 0x3CFF66), SW("Green lights", 0x92671, 0x3CFBA4),
-    SW("Aggressive drivers", 0x92697, 0x3CFB6C), SW("Pink traffic", 0x926BD, 0x3CFDFD), SW("Black traffic", 0x926EA, 0x3CFDFC),
-    DO("Faster game speed", 0x92241), DO("Slower game speed", 0x92285),
+    SW("Invisible cars", 0x924D1, 0x3CFF5E), { "Big wheels (sports cars)", K_BIG, 0, 0, 0x9274C, 0x3CFF66 },
+    SW("Green lights", 0x92671, 0x3CFBA4), SW("Aggressive drivers", 0x92697, 0x3CFB6C),
+    SW("Pink traffic", 0x926BD, 0x3CFDFD), SW("Black traffic", 0x926EA, 0x3CFDFC),
+    DO("Faster game speed", 0x92241), DO("Slower game speed", 0x92285), ACT("Normal game speed", K_SPEED_OFF),
 };
 static const struct item PEOPLE[] = {
-    KEPT("Pedestrians riot", 0x92174, 0), KEPT("People attack you", 0x921BC, 0), KEPT("Pedestrians armed", 0x92202, 0x3CFD47),
-    SW("Women follow you", 0x92B07, 0x3CFD2E), DO("Armed women follow you", 0x925B7),
+    { "Pedestrians riot", K_RIOT, 1, 0, 0x92174, 0 }, { "People attack you", K_ATTACK, 1, 0, 0x921BC, 0 },
+    { "Pedestrians armed", K_CHEAT, 1, 0, 0x92202, 0x3CFD47 }, SW("Women follow you", 0x92B07, 0x3CFD2E),
+    { "Armed women gang", K_GIRLS, 0, 0, 0x925B7, 0 },
 };
 #define COUNT(a) (sizeof(a) / sizeof(a[0]))
 static const struct folder FOLDER[] = {
@@ -113,6 +139,7 @@ static const struct folder FOLDER[] = {
     [F_WEATHER]  = { "WEATHER", WEATHER, COUNT(WEATHER), F_ROOT },
     [F_WORLD]    = { "WORLD", WORLD, COUNT(WORLD), F_ROOT },
     [F_PEOPLE]   = { "PEOPLE", PEOPLE, COUNT(PEOPLE), F_ROOT },
+    [F_MORE]     = { "CHARACTERS", MORE, COUNT(MORE), F_SKINS },
 };
 
 /* ------------------------------------------------------------------------------------------------ state */
@@ -122,6 +149,7 @@ static const struct folder FOLDER[] = {
 #define MODEL(i) U32(GAME(0x381AF8) + 4 * (i))
 
 static u8 armed, is_open, hold, placing;
+static float slowfx;                    /* 0..1, how far into the slow-motion look */
 u8 __attribute__((used)) cal_hold;
 static u8 folder, sel[F_LIST + 1], top[F_LIST + 1], list_type;
 static u16 list[LIST_MAX], nlist;
@@ -152,6 +180,41 @@ static const u16 *veh_name(int model)
     return t && t[0] ? t : wide(key);
 }
 
+static int same2(const char *a, const char *b) { return (a[0] | 32) == b[0] && (a[1] | 32) == b[1]; }
+
+/* "HFYBE" is (race) Female Young BEach; the gangs are two letters and a/b */
+FAR static const u16 *ped_name(int model)
+{
+    static const char *const KIND[] = {
+        "st", "street", "ri", "rich", "be", "beach", "bu", "business", "pr", "working", "tr", "tramp", "oc", "taxi",
+        "bb", "busker", "jg", "jogger", "sk", "skater", "sh", "shopper", "cw", "worker", "go", "golfer",
+        "lg", "lifeguard", "cr", "criminal",
+    };
+    static const char *const GANG[] = {
+        "cb", "Cuban", "hn", "Haitian", "sg", "Shark", "cl", "Diaz gang", "gd", "Security guard", "bk", "Biker",
+        "pg", "Vercetti man",
+    };
+    static const char *const ONE[] = { "Cop", "SWAT", "FBI agent", "Soldier", "Paramedic", "Firefighter", "Man" };
+    const char *n = (const char *)(MODEL(model) + 4), *who = 0, *kind = 0;
+    char out[48];
+    int i, k = 0, len = 0;
+    while (n[len] && len < 20) len++;
+    if (model >= 1 && model <= 7) who = ONE[model - 1];
+    else if (len == 3) { for (i = 0; i < 14; i += 2) if (same2(n, GANG[i])) who = GANG[i + 1]; }
+    else if (len == 5 && (n[0] | 32) == 'j') who = "Tourist";
+    else if (len == 5) {
+        who = (n[1] | 32) == 'f' ? "Woman" : "Man";
+        for (i = 0; i < 30; i += 2) if (same2(n + 3, KIND[i])) kind = KIND[i + 1];
+    }
+    if (!who) return wide(n);
+    while (*who && k < 30) out[k++] = *who++;
+    if (kind) { out[k++] = ','; out[k++] = ' '; while (*kind && k < 46) out[k++] = *kind++; }
+    out[k] = 0;
+    return wide(out);
+}
+
+static const u16 *list_name(int model) { return list_type == L_PEDS ? ped_name(model) : veh_name(model); }
+
 static int name_less(const u16 *a, int model_b)
 {
     u16 copy[32];
@@ -159,10 +222,13 @@ static int name_less(const u16 *a, int model_b)
     int i;
     for (i = 0; a[i] && i < 31; i++) copy[i] = a[i];
     copy[i] = 0;
-    b = veh_name(model_b);
+    b = list_name(model_b);
     for (i = 0; copy[i] && copy[i] == b[i]; i++) { }
     return copy[i] < b[i];
 }
+
+/* hunter, sea sparrow, sparrow, maverick, news maverick, police maverick: cars to the game, helicopters to us */
+static int heli(int m) { return m == 155 || m == 177 || m == 199 || m == 217 || m == 218 || m == 227; }
 
 static void build_list(int type)
 {
@@ -170,16 +236,23 @@ static void build_list(int type)
     int m, i, j;
     nlist = 0;
     list_type = (u8)type;
-    if (!first) return;
-    vt = U32(first);                                        /* every vehicle's model info is of one class */
-    for (m = 0; m < NMODELS && nlist < LIST_MAX; m++) {
-        u32 mi = MODEL(m);
-        if (!mi || U32(mi) != vt || U32(mi + 0x3C) != (u32)type) continue;
-        list[nlist++] = (u16)m;
+    if (type == L_PEDS) {
+        for (m = 1; m < 97; m++)
+            if (MODEL(m) && m != 8 && m != 28) list[nlist++] = (u16)m;       /* the game's outfit cheat skips 28 too */
+    } else {
+        if (!first) return;
+        vt = U32(first);                                    /* every vehicle's model info is of one class */
+        for (m = 0; m < NMODELS && nlist < LIST_MAX; m++) {
+            u32 mi = MODEL(m), t;
+            if (!mi || U32(mi) != vt) continue;
+            t = U32(mi + 0x3C);
+            if (type == L_HELIS ? !(t == 0 && heli(m)) : t != (u32)type || (type == L_CARS && heli(m))) continue;
+            list[nlist++] = (u16)m;
+        }
     }
     for (i = 1; i < nlist; i++) {                           /* by name */
         u16 v = list[i];
-        for (j = i; j > 0 && name_less(veh_name(v), list[j - 1]); j--) list[j] = list[j - 1];
+        for (j = i; j > 0 && name_less(list_name(v), list[j - 1]); j--) list[j] = list[j - 1];
         list[j] = v;
     }
 }
@@ -189,12 +262,12 @@ static const u16 *list_label(int k)
 {
     static u16 buf[48];
     u16 mine[40];
-    const u16 *s = veh_name(list[k]);
+    const u16 *s = list_name(list[k]);
     int i, j, same = 0;
     for (i = 0; s[i] && i < 39; i++) mine[i] = s[i];
     mine[i] = 0;
     for (j = k - 1; j >= 0; j--) {
-        const u16 *t = veh_name(list[j]);
+        const u16 *t = list_name(list[j]);
         for (i = 0; mine[i] && mine[i] == t[i]; i++) { }
         if (mine[i] != t[i]) break;
         same++;
@@ -380,6 +453,206 @@ static void run_cheat(u32 fn)
     TIMESCALE = SLOW;
 }
 
+/* ---------------------------------------------------------------- skins */
+static char outfit[12];                                     /* what Tommy had on before he was someone else */
+
+static u32 player(void) { return U32(GAME(0x2CA200) + U8(0x373B2C) * 0x170); }
+
+static void remember_outfit(u32 ped)
+{
+    const char *n = (const char *)(MODEL(0) + 4);
+    int i;
+    if (*(volatile s16 *)(ped + 0x5C) != 0 || !(same2(n, "pl") && same2(n + 2, "ay"))) return;
+    for (i = 0; n[i] && i < 11; i++) outfit[i] = n[i];
+    outfit[i] = 0;
+}
+
+static u32 on_foot(void)
+{
+    u32 ped = player();
+    if (!ped) return 0;
+    if (U8(ped + 0x3AC)) { say("Get out of the vehicle first"); return 0; }
+    remember_outfit(ped);
+    return ped;
+}
+
+/* a named character, the way the game's skin cheats load one, but onto model 0 whatever he is wearing now */
+static void wear(int which)
+{
+    u32 ped = on_foot(), args[3];
+    const char *name = SKIN_NAME[which];
+    struct regs r = { 0, 0, 0, 0, 0 };
+    if (!ped) return;
+    if (!name) name = outfit[0] ? outfit : "player";
+    r.esi = ped; args[0] = (u32)name;
+    gcall(0xD3726, &r, args, 1);                            /* take the old body off */
+    r.esi = 0; args[0] = 0;
+    gcall(0x128BFA, &r, args, 1);
+    if (U8(GAME(0x39BEB0)) != 1) {                          /* not on this disc: Tommy instead */
+        args[0] = 0; args[1] = (u32)"player"; args[2] = 6;
+        gcall(0x129042, &r, args, 3);
+        args[0] = 0;
+        gcall(0x128BFA, &r, args, 1);
+        say("That character could not be loaded");
+    }
+    U16(ped + 0x5C) = 0;
+    r.esi = ped;
+    gcall(0xD3772, &r, 0, 0);                               /* and put the new one on */
+}
+
+/* a street person by model number, the way the game's random-outfit cheat does it */
+static void wear_ped(int model)
+{
+    u32 ped = on_foot(), args[2], anim;
+    u8 *info = (u8 *)(GAME(0x39BEB0) + model * 20), flags;
+    struct regs r = { 0, 0, 0, 0, 0 };
+    if (!ped || *(volatile s16 *)(ped + 0x5C) == model) return;
+    flags = info[1];
+    args[0] = (u32)model; args[1] = 5;
+    gcall(0x126D8D, &r, args, 2);
+    args[0] = 0;
+    gcall(0x128BFA, &r, args, 1);
+    if (info[0] != 1) { say("That person could not be loaded"); return; }
+    anim = U32(ped + 0x1F4);
+    r.ecx = ped;
+    gcall(U32(U32(ped) + 0x18), &r, 0, 0);                  /* DeleteRwObject */
+    U16(ped + 0x5C) = 0xFFFF;
+    r.ecx = ped; args[0] = (u32)model;
+    gcall(U32(U32(ped) + 0x0C), &r, args, 1);               /* SetModelIndex */
+    U32(ped + 0x1F4) = anim;                                /* he keeps moving like Tommy */
+    if (!(flags & 1)) { r.ecx = 0; r.eax = (u32)model; gcall(0x128F59, &r, 0, 0); }
+}
+
+/* ---------------------------------------------------------------- switches the game only ever turns on */
+#define NTYPES   17
+#define THREATS(i) U32(U32(GAME(0x3808B0) + 4 * (i)) + 0x18)     /* what each kind of pedestrian is hostile to */
+
+static u32 riot_was[NTYPES], attack_was, girls_was[4];
+static u8 riot_have, attack_have, girls_have, big_on;
+
+static int rioting(void)
+{
+    int i;
+    for (i = 0; i < NTYPES; i++) if (THREATS(i) != 0xFFFFFu) return 0;
+    return 1;
+}
+
+static int attacking(void)
+{
+    int i;
+    for (i = 0; i < NTYPES; i++) if (!(THREATS(i) & 1)) return 0;
+    return 1;
+}
+
+static int girls_on(void) { return U32(0x485E3C) == 0x11 && U32(0x485E40) == 0x39; }
+
+static const char CANNOT[] = "Came with the save: load an older one";
+
+static void toggle_riot(u32 fn)
+{
+    int i;
+    if (!rioting()) {
+        for (i = 0; i < NTYPES; i++) riot_was[i] = THREATS(i);
+        riot_have = 1;
+        run_cheat(fn);
+    } else if (riot_have) {
+        for (i = 0; i < NTYPES; i++) THREATS(i) = riot_was[i];
+    } else say(CANNOT);
+}
+
+static void toggle_attack(u32 fn)
+{
+    int i;
+    if (!attacking()) {
+        attack_was = 0;
+        for (i = 0; i < NTYPES; i++) attack_was |= (THREATS(i) & 1) << i;
+        attack_have = 1;
+        run_cheat(fn);
+    } else if (attack_have) {
+        for (i = 0; i < NTYPES; i++) if (!(attack_was >> i & 1)) THREATS(i) &= ~1u;
+    } else say(CANNOT);
+}
+
+static void toggle_girls(u32 fn)
+{
+    int j;
+    struct regs r = { 0, 0, 0, 0, 0 };
+    if (!girls_on()) {
+        for (j = 0; j < 2; j++) { girls_was[j] = U32(GAME(0x485E3C) + 4 * j); girls_was[2 + j] = U32(GAME(0x485E48) + 4 * j); }
+        girls_have = 1;
+        run_cheat(fn);
+    } else if (girls_have) {
+        for (j = 0; j < 2; j++) {
+            r.eax = U32(GAME(0x485E3C) + 4 * j); gcall(0x128F59, &r, 0, 0);
+            r.eax = U32(GAME(0x485E3C) + 4 * j); gcall(0x128FC3, &r, 0, 0);
+            U32(GAME(0x485E3C) + 4 * j) = girls_was[j];
+            U32(GAME(0x485E48) + 4 * j) = girls_was[2 + j];
+        }
+    } else say(CANNOT);
+}
+
+/* Big wheels scales four sports cars' wheels and rewrites their handling figures in place, so keep the originals. */
+#define NBIG 33
+static u32 big_was[NBIG];
+
+FAR static void big_addresses(u32 *a)
+{
+    static const u8 car[4] = { 141, 145, 207, 211 };
+    int i;
+    a[0] = GAME(0x52034C); a[1] = GAME(0x520874); a[2] = GAME(0x521558); a[3] = GAME(0x521710);
+    a[4] = GAME(0x523DBC); a[5] = GAME(0x524578); a[6] = GAME(0x523970); a[7] = GAME(0x523C04);
+    a[8] = GAME(0x523C08); a[9] = GAME(0x52291C); a[10] = GAME(0x522920); a[11] = GAME(0x52054C);
+    a[12] = GAME(0x520488); a[13] = GAME(0x520490); a[14] = GAME(0x521AC8); a[15] = GAME(0x521A04);
+    a[16] = GAME(0x521A0C); a[17] = GAME(0x52356C); a[18] = GAME(0x5234A8); a[19] = GAME(0x5234B0);
+    a[20] = GAME(0x5238DC); a[21] = GAME(0x523818); a[22] = GAME(0x523820); a[23] = GAME(0x5238F4);
+    a[24] = GAME(0x5239B8); a[25] = GAME(0x5238FC);
+    for (i = 0; i < 4; i++) a[26 + i] = MODEL(car[i]) + 0x40;
+}
+
+static void toggle_big(const struct item *it)
+{
+    u32 a[NBIG];
+    struct regs r = { 0, 0, 0, 0, 0 };
+    int i;
+    big_addresses(a);
+    if (!big_on && !U8(it->flag)) {
+        for (i = 0; i < 30; i++) big_was[i] = U32(a[i]);
+        big_on = 1;
+        run_cheat(it->fn);
+    } else if (big_on) {
+        for (i = 0; i < 30; i++) U32(a[i]) = big_was[i];
+        r.edx = GAME(0x523BB8); gcall(0x14E4A2, &r, 0, 0);  /* rebuild the two gear tables */
+        r.edx = GAME(0x5228D0); gcall(0x14E4A2, &r, 0, 0);
+        U8(it->flag) = 0;
+        big_on = 0;
+    } else say("Entered by buttons: restart to undo");
+}
+
+/* women already following go back to wandering (mission companions are left alone) */
+static void drop_followers(void)
+{
+    u32 pool = U32(0x3CFCBC), me = player(), ped;
+    int i, n = I32(pool + 8);
+    struct regs r = { 0, 0, 0, 0, 0 };
+    for (i = 0; i < n; i++) {
+        if (U8(U32(pool + 4) + i) & 0x80) continue;
+        ped = U32(pool) + i * 0x6D8;
+        if (U32(ped + 0x3D4) != 5 || U32(ped + 0x184) != me || U8(ped + 0x160) == 2) continue;
+        r.eax = ped;
+        gcall(0xD439F, &r, 0, 0);                           /* ClearLeader */
+    }
+}
+
+/* 1 on, 0 off, -1 nothing to show */
+static int state(const struct item *it)
+{
+    if (it->kind == K_RIOT) return rioting();
+    if (it->kind == K_ATTACK) return attacking();
+    if (it->kind == K_GIRLS) return girls_on();
+    if (it->kind == K_BIG) return big_on || U8(it->flag);
+    return it->flag ? U8(it->flag) != 0 : -1;
+}
+
 static void move(int by, int wrap)
 {
     int n = rows(), s = sel[folder] + by;
@@ -394,16 +667,37 @@ static void move(int by, int wrap)
 static void activate(void)
 {
     const struct item *it;
+    struct regs r = { 0, 0, 0, 0, 0 };
+    u32 one = 1;
     if (!rows()) return;
-    if (folder == F_LIST) { spawn(list[sel[F_LIST]]); return; }
+    if (folder == F_LIST) {
+        if (list_type == L_PEDS) wear_ped(list[sel[F_LIST]]);
+        else spawn(list[sel[F_LIST]]);
+        return;
+    }
     it = &FOLDER[folder].items[sel[folder]];
-    if (it->kind == K_FOLDER) folder = (u8)it->arg;
-    else if (it->kind == K_VEHICLES) {
+    switch (it->kind) {
+    case K_FOLDER: folder = (u8)it->arg; break;
+    case K_VEHICLES:
         if (list_type != it->arg) sel[F_LIST] = top[F_LIST] = 0;
         build_list(it->arg);
         folder = F_LIST;
         move(0, 0);
-    } else run_cheat(it->fn);
+        break;
+    case K_ARG: gcall(it->fn, &r, &one, 1); break;
+    case K_RIOT: toggle_riot(it->fn); break;
+    case K_ATTACK: toggle_attack(it->fn); break;
+    case K_GIRLS: toggle_girls(it->fn); break;
+    case K_BIG: toggle_big(it); break;
+    case K_WEATHER_OFF: U16(0x3C2F4C) = 0xFFFF; say("The weather is its own again"); break;
+    case K_SPEED_OFF: saved_scale = 1.0f; say("Normal speed when you close"); break;
+    case K_SKIN: wear(it->arg); break;
+    default:
+        if (it->flag && U8(it->flag)) {                     /* switch it off ourselves: some cheats only set */
+            U8(it->flag) = 0;
+            if (it->flag == GAME(0x3CFD2E)) drop_followers();
+        } else run_cheat(it->fn);
+    }
 }
 
 enum { M_UP = 1, M_DOWN = 2, M_LEFT = 4, M_RIGHT = 8, M_A = 16, M_B = 32, M_X = 64, M_Y = 128, M_LT = 256, M_RT = 512 };
@@ -474,7 +768,7 @@ void __attribute__((used)) cheat_pad(u32 pad)
         if (hit & M_DOWN) move(1, 1);
         if (hit & (M_LEFT | M_LT)) move(-VIS + 1, 0);
         if (hit & (M_RIGHT | M_RT)) move(VIS - 1, 0);
-        if (hit & M_B) folder = folder == F_LIST ? F_VEHICLES : FOLDER[folder].parent;
+        if (hit & M_B) folder = folder == F_LIST ? (list_type == L_PEDS ? F_SKINS : F_VEHICLES) : FOLDER[folder].parent;
         if (hit & M_A) activate();
     } else if (calib && CH_ON) {
         hit = presses(p);
@@ -574,8 +868,8 @@ static void draw_panel(int demo)
     }
 
     line(x + pad, y + 3.0f * uy, 1.15f, WHITE, T_LEFT,
-         f != F_LIST ? FOLDER[f].title : list_type == 0 ? "CARS" : list_type == 5 ? "BIKES" : list_type == 1 ? "BOATS"
-         : list_type == 3 ? "HELICOPTERS" : "PLANES");
+         f != F_LIST ? FOLDER[f].title : list_type == L_CARS ? "CARS" : list_type == L_BIKES ? "BIKES"
+         : list_type == L_BOATS ? "BOATS" : list_type == L_HELIS ? "HELICOPTERS" : "STREET PEOPLE");
     for (i = 0; i < VIS && first + i < n; i++) {
         float ty = y + headh + (float)i * rowh + 2.5f * uy;
         int on = first + i == s;
@@ -586,12 +880,10 @@ static void draw_panel(int demo)
         }
         const struct item *it = &FOLDER[f].items[first + i];
         line(x + pad, ty, 0.82f, c, T_LEFT, it->label);
-        if (it->kind != K_CHEAT) line(x + w - pad, ty, 0.82f, c, T_RIGHT, ">");
-        else if (it->flag) {
-            if (U8(it->flag)) line(x + w - pad, ty, 0.72f, GREEN, T_RIGHT, "ON");
-            else line(x + w - pad, ty, 0.72f, DIM, T_RIGHT, "OFF");
-        }
-        if (it->kind == K_CHEAT && it->sticky)
+        if (it->kind == K_FOLDER || it->kind == K_VEHICLES) line(x + w - pad, ty, 0.82f, c, T_RIGHT, ">");
+        else if (state(it) == 1) line(x + w - pad, ty, 0.72f, GREEN, T_RIGHT, "ON");
+        else if (state(it) == 0) line(x + w - pad, ty, 0.72f, DIM, T_RIGHT, "OFF");
+        if (it->sticky)
             line(x + w - pad - 34.0f * ux, ty, 0.72f, PINK, T_RIGHT, "SAVES");
     }
     if (!n) line(x + pad, y + headh + 2.5f * uy, 0.82f, SOFT, T_LEFT, "Nothing here");
@@ -607,10 +899,69 @@ static void draw_panel(int demo)
     for (i = 0; i < 22; i++) font[i] = keep[i];
 }
 
+/* a soft dark edge, in fractions of the screen so it fits any shape of it: bands that fade towards the middle */
+#define BANDS 24
+FAR static void vignette(float amount)
+{
+    float W = (float)I32(0x2C090C), H = (float)I32(0x2C0908), dx = W * 0.17f / BANDS, dy = H * 0.24f / BANDS;
+    int i;
+    for (i = 0; i < BANDS; i++) {
+        float f = (float)(BANDS - i) / (float)BANDS, a = (float)i, b = (float)(i + 1);
+        u32 c = RGBA(4, 2, 0, (int)(78.0f * f * f * amount));
+        box(a * dx, 0.0f, b * dx, H, c);
+        box(W - b * dx, 0.0f, W - a * dx, H, c);
+        box(0.0f, a * dy, W, b * dy, c);
+        box(0.0f, H - b * dy, W, H - a * dy, c);
+    }
+}
+
+/* in and out over under half a second of real time, on an S curve */
+FAR static void slow_look(void)
+{
+    static float p;
+    static u32 last;
+    u32 t = ticks(), dt = t - last;
+    last = t;
+    if (dt > 50u) dt = 50u;
+    p += (is_open ? 1.0f : -1.0f) * (float)dt / 450.0f;
+    if (p > 1.0f) p = 1.0f;
+    if (p < 0.0f || CUTSCENE) p = 0.0f;
+    slowfx = p * p * (3.0f - 2.0f * p);
+    if (p > 0.0f) vignette(slowfx);
+}
+
+/* The other half of the look: a very slight dolly zoom.  The lens widens and the camera moves in to match, so Tommy
+ * stays the same size and the world behind him swells a little.  Scaling the lens by its tangent keeps it right for
+ * any screen shape.  Called from the camera update (ots.c) with the finished camera and the lens about to be used. */
+#define DOLLY     0.085f
+#define PI        3.14159265f
+FAR void __attribute__((used)) slow_dolly(float *cam, float *fov)
+{
+    float k, t, s, c, at[3], d2 = 0.0f, half;
+    u32 ped;
+    int i;
+    if (!(slowfx > 0.0f) || slowfx > 1.0f || CUTSCENE || !(*fov > 10.0f && *fov < 120.0f)) return;
+    ped = player();
+    if (!ped) return;
+    if (U8(ped + 0x3AC) && U32(ped + 0x3A8)) ped = U32(ped + 0x3A8);
+    for (i = 0; i < 3; i++) at[i] = F32(ped + 0x34 + 4 * i);
+    at[2] += 0.5f;
+    for (i = 0; i < 3; i++) d2 += (cam[12 + i] - at[i]) * (cam[12 + i] - at[i]);
+    if (d2 < 2.25f || d2 > 900.0f) return;                  /* first person or a far fixed shot: leave it */
+    k = 1.0f + DOLLY * slowfx;
+    half = *fov * (PI / 360.0f);
+    __asm__("fsincos" : "=t"(c), "=u"(s) : "0"(half));
+    t = k * s / c;
+    __asm__("fpatan" : "=t"(half) : "0"(1.0f), "u"(t) : "st(1)");
+    *fov = half * (360.0f / PI);
+    for (i = 0; i < 3; i++) cam[12 + i] = at[i] + (cam[12 + i] - at[i]) / k;
+}
+
 void __attribute__((used)) cheat_draw(void)
 {
     drawn_at = ticks();
     cutscene_guard();                                       /* after the game's own logic, before time next advances */
+    slow_look();
     if (!is_open) return;
     if (TIMESCALE != SLOW) {                                /* the pill writes its speed every frame: keep it for later */
         saved_scale = TIMESCALE;
@@ -628,7 +979,7 @@ void __attribute__((used)) cheat_cal_draw(const u32 *state)
 }
 
 /* ------------------------------------------------------------------------------------------------ CrystalHD.ini */
-void __attribute__((used)) cheat_ini_reset(void) { CH_ON = 0; CH_X = 0; CH_Y = 0; CH_SIZE = 100; }
+void __attribute__((used)) cheat_ini_reset(void) { CH_ON = 0; CH_X = 0; CH_Y = 0; CH_SIZE = 100; slowfx = 0.0f; }
 
 static void put_signed(char *o, int v)
 {
@@ -689,6 +1040,7 @@ __asm__(
     "  jmp cheat_ini_write\n"           /* 0 */
     "  jmp cheat_ini_line\n"            /* 1 */
     "  jmp cheat_ini_reset\n"           /* 2 */
+    "  jmp slow_dolly\n"                /* 3: from the camera update */
     ".text\n"
     ".globl cheat_pad_entry\n"          /* in front of ctl_pad at 0x93B96 (ebx = the pad) */
     "cheat_pad_entry:\n"

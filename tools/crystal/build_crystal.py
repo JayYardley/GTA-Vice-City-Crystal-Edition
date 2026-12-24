@@ -36,6 +36,7 @@ RAM_STREAM, RAM_CARS = 48 << 20, 18     # streaming budget and car models kept l
 CTL_VA = 0x620E00          # controller mapping (controls.c), above the radar in .crx
 DEF_VA = 0x624800          # first-run CrystalHD.ini image, at the top of .crx
 CHEAT_VA, CHEAT_END = 0x606000, 0x609F00   # the cheat menu (cheats.c); its settings sit at 0x609FF0
+CHEAT_FAR = 0x62DA00       # the part of it that no longer fits there, above the Crystal Config menu
 RADAR_VA = 0x60A000      # crystal radar code and art (radar.c, radar_atlas.h), in the upper part of .crx
 
 
@@ -134,12 +135,16 @@ def compile_cheats(defs):
                                '-march=pentium3', '-mfpmath=387', '-mno-sse', '-mno-mmx', '-mpreferred-stack-boundary=2',
                                '-fno-math-errno', '-Wall', '-Werror'] + ['-D%s=0x%X' % kv for kv in defs.items()]
                               + ['-c', src, '-o', o])
-        open(ld, 'w').write('SECTIONS { . = 0x%X; .m : { *(.entry) *(.text*) *(.rodata*) *(.data*) *(.bss*) *(COMMON) BYTE(0) } '
-                            '/DISCARD/ : { *(.note*) *(.comment) *(.eh_frame) } }\n' % CHEAT_VA)
+        open(ld, 'w').write('SECTIONS { .far 0x%X : { *(.text.far) } '
+                            '.m 0x%X : { *(.entry) *(.text*) *(.rodata*) *(.data*) *(.bss*) *(COMMON) BYTE(0) } '
+                            '/DISCARD/ : { *(.note*) *(.comment) *(.eh_frame) } }\n' % (CHEAT_FAR, CHEAT_VA))
         subprocess.check_call(['ld', '-m', 'elf_i386', '-T', ld, '--build-id=none', '-e', '0x%X' % CHEAT_VA, o, '-o', elf])
-        subprocess.check_call(['objcopy', '-O', 'binary', '-j', '.m', elf, out])
+        parts = []
+        for sec in ('.m', '.far'):
+            subprocess.check_call(['objcopy', '-O', 'binary', '-j', sec, elf, out])
+            parts.append(open(out, 'rb').read())
         sym = {f[2]: int(f[0], 16) for f in (l.split() for l in subprocess.check_output(['nm', elf], text=True).splitlines()) if len(f) == 3}
-        return open(out, 'rb').read(), sym
+        return parts[0], parts[1], sym
 
 
 def compile_radar(res2):
@@ -2042,22 +2047,24 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
     print('controls: %d bytes at 0x%X' % (len(ctl), CTL_VA))
 
     # ---- in-game cheat menu (cheats.c) ----
-    cheats, chsym = compile_cheats(dict(CTL_PAD=csym['ctl_pad'], SAVE_FN=A_['SAVE']))
+    cheats, cheats_far, chsym = compile_cheats(dict(CTL_PAD=csym['ctl_pad'], SAVE_FN=A_['SAVE']))
     assert CHEAT_VA + len(cheats) <= CHEAT_END, len(cheats)
     place(CHEAT_VA, cheats, 'cheat menu')
+    assert CHEAT_FAR + len(cheats_far) <= NEW_VA + NEW_SZ, len(cheats_far)
+    place(CHEAT_FAR, cheats_far, 'cheat menu, far part')
     patch_pad = asm('call 0x%X' % csym['ctl_pad'], 0x93B96)
     tpatch(0x93B96, patch_pad, asm('call 0x%X' % chsym['cheat_pad_entry'], 0x93B96), 'cheat menu input')
     tpatch(0x8F85E, asm('call 0x113705', 0x8F85E), asm('call 0x%X' % chsym['cheat_draw_entry'], 0x8F85E), 'cheat menu draw')
     patch(0x5DBD2F, asm('call 0x5E5B7E', 0x5DBD2F), asm('call 0x%X' % chsym['cheat_cal_input'], 0x5DBD2F), 'cheat menu placing')
     build.cheat_sym = chsym
-    print('cheats: %d bytes at 0x%X' % (len(cheats), CHEAT_VA))
+    print('cheats: %d bytes at 0x%X, %d at 0x%X' % (len(cheats), CHEAT_VA, len(cheats_far), CHEAT_FAR))
     import json
-    json.dump(dict(chsym, SAVE_FN=A_['SAVE'], FOLDERS=7), open('cheat_sym.json', 'w'))
+    json.dump(dict(chsym, SAVE_FN=A_['SAVE'], FOLDERS=8), open('cheat_sym.json', 'w'))
 
     # ---- full-screen tabbed Crystal Config menu (crystal_menu.c): replaces the old popup's drawing and input ----
     menu, sym = compile_menu(dict(SAVE_FN=A_['SAVE'], APPLY_FN=A_['APPLY'], TOGT_FN=A_['TOGT'], TOGS_FN=A_['TOGS'],
                                   TOGH_FN=A_['TOGH'], TOG2_FN=A_['TOG2'], TOG4_FN=A_['TOG4'], TOG8_FN=A_['TOG8'], MKDIR_FN=0x5E030A), dict(G_DRAW_STOCK=chsym['cheat_popup_entry']))
-    assert not any(d[off(MENU_VA):off(MENU_VA) + len(menu)]) and MENU_VA + len(menu) <= NEW_VA + NEW_SZ
+    assert not any(d[off(MENU_VA):off(MENU_VA) + len(menu)]) and MENU_VA + len(menu) <= CHEAT_FAR
     place(MENU_VA, menu, 'crystal menu')
     patch(0x5D95ED, jmp(0x5D95ED, 0x5DCCEA), jmp(0x5D95ED, sym['menu_draw_entry']), 'menu draw')
     patch(0x5D86AA, bytes.fromhex('837d0c01772d'), jmp(0x5D86AA, sym['menu_input_entry']) + b'\x90', 'menu input')

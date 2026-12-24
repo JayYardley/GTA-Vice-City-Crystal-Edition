@@ -110,6 +110,14 @@ static unsigned char *ots_ped(const unsigned char *c)
     return ped && ped == PLAYER() ? ped : 0;
 }
 
+/* heading for a car door, climbing in or out, or sitting in one: the view lets go.  States 0x18 seek car, 0x19 seek
+ * boat, 0x32..0x35 driving, passenger, taxi passenger, open door, 0x38..0x3C carjack, dragged out, enter, steal, exit. */
+static int ots_boarding(const unsigned char *ped)
+{
+    int s = *(const volatile int *)(ped + 0x244);
+    return ped[0x3AC] || s == 0x18 || s == 0x19 || (s >= 0x32 && s <= 0x35) || (s >= 0x38 && s <= 0x3C);
+}
+
 /* right stick as the game reads it for the camera (fn = 0x947B4 across, 0x947E1 up and down) */
 static float ots_axis(unsigned fn)
 {
@@ -170,7 +178,7 @@ __attribute__((used)) int ots_cam(unsigned char *c, const float *pivot)
     float ts = F32A(0x373954), spd, sy, cy, sp, cp, h, k;
     int i, aim, fire, type, kind, gun, ranged, facing;
 
-    if (!ped || F32A(0x43F530) != 1.0f) { OTS_VIEW = 0; ots_strafe = 0; ots_zoom = 0.0f; ots_arm_off(); return 0; }
+    if (!ped || ots_boarding(ped) || F32A(0x43F530) != 1.0f) { OTS_VIEW = 0; ots_strafe = 0; ots_zoom = 0.0f; ots_arm_off(); return 0; }
     if (!OTS_VIEW) {                                 /* just switched to this view: keep looking the way we were */
         ots_yaw = ots_atan2(pivot[1] - src[1], pivot[0] - src[0]);
         ots_pitch = 0.0f;
@@ -365,7 +373,7 @@ __attribute__((used)) void ots_apply(float *cam)
         ots_arm_off();
         return;
     }
-    want = F32A(0x43F530) == 1.0f ? 1.0f : 0.0f;       /* the closest of the White button's three zooms */
+    want = F32A(0x43F530) == 1.0f && !ots_boarding(ped) ? 1.0f : 0.0f;    /* the closest White zoom, on foot */
     k = 0.2f * ts;
     ots_blend += (want - ots_blend) * (k > 1.0f ? 1.0f : k);
     if (want == 0.0f) { OTS_VIEW = 0; ots_zoom = 0.0f; ots_arm_off(); }
@@ -416,7 +424,9 @@ __attribute__((used)) void ots_apply(float *cam)
 __asm__(".text\n"
         ".globl ots_stub\n"
         "ots_stub:\n"
-        "  pushfl\n  pushal\n  pushl %ebx\n  call ots_apply\n  addl $4,%esp\n  popal\n  popfl\n"
+        "  pushfl\n  pushal\n  pushl %ebx\n  call ots_apply\n  addl $4,%esp\n"
+        "  leal -0x50(%ebp),%eax\n  pushl %eax\n  pushl %ebx\n  movl $0x60600F,%eax\n  call *%eax\n  addl $8,%esp\n"  /* slow_dolly in cheats.c: the FOV on its way out */
+        "  popal\n  popfl\n"
         "  pushl $0x81B51\n  ret\n"        /* on to CCamera::CalculateDerivedValues, arguments untouched */
         ".globl ots_cam_stub\n"             /* in place of the jump to the orbit camera: ebx cam, [ebp-0x1C] pivot */
         "ots_cam_stub:\n"

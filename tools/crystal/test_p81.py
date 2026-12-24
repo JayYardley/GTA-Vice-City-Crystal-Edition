@@ -111,6 +111,14 @@ for label, kw, undo in (('another camera (scope)', dict(mode=16), dict(mode=4)),
     check(near3(p, c.base, 1e-4) and not c.near, '%s: untouched at once' % label, p)
     c.set(**undo); c.settle()
 
+# getting into a car: the view eases out from the moment he heads for the door, not only once the camera changes
+import struct as _s
+for label, off, val in (('sitting in a vehicle', 0x3AC, 1), ('heading for a car door', 0x244, 0x18), ('driving', 0x244, 0x32), ('climbing in', 0x244, 0x3A), ('climbing out', 0x244, 0x3C)):
+    c.m.w32(c.ped + off, val); p = c.settle()
+    check(near3(p, c.base, 1e-3), '%s: game camera' % label, p)
+    c.m.w32(c.ped + off, 1 if off == 0x244 else 0); p = c.settle()
+    check(abs(rel(c, p)[0] - 0.55) < 0.02, '... and back over the shoulder on foot', rel(c, p))
+
 # walls.  Facing +y: right is +x
 c.walls = [(0, c.pos[0] + 0.40)]
 p = c.frame(); r = rel(c, p)

@@ -15,6 +15,14 @@ Checked in emulation. Console testing is still to come.
 ## P98
 - Every option with an Off button now has Off on the left (Radar, HUD, Subtitles, Cutscene Bars, Deadzone Fix).
 
+## P99
+- Cheat menu: every switch now turns off (the game only ever turns several on); added Normal weather and Normal game speed.
+- Planes folder removed (scenery models; the likely cause of the Dodo crash).
+- Skins: back to Tommy, more story characters, street people.
+- 30% game speed while open (was 5%), with an edge gradient and a slight dolly zoom.
+- Shoulder view eases out when Tommy heads for a car door.
+- `tools/crystal/verify_cheats.py` checks the switches and skins against the game's own routines.
+
 ## Building the 1.1 XBE
 1. `python3 r1/align.py` (from `r1/`, writes `align.pkl`, needed once).
 2. `python3 port/gen_meta.py Crystal-P38-HUD.xbe` after ANY source change.
