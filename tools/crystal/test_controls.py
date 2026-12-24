@@ -84,11 +84,12 @@ def frame(c): return words(M.draw(c.e))
 def nav(c, set_, row):
     """to the Controls page, list set_, cursor row (0 = the list selector)"""
     c.open(); set_pad(c.e, {})
-    for _ in range(3): c.press(7)
-    assert c.e.r8(TAB) == 3, c.e.r8(TAB)
+    for _ in range(4): c.press(7)
+    assert c.e.r8(TAB) == 4, c.e.r8(TAB)
+    c.press(1)                                        # past Deadzone Fix, onto the list selector
     for _ in range(set_): c.press(3)
     for _ in range(row): c.press(1)
-    assert c.e.r8(SEL) == row
+    assert c.e.r8(SEL) == row + 1
 def rowno(key):
     s = [r for r in g.ROWS if r[1] == key][0]
     return s[0], 1 + [r[1] for r in g.ROWS if r[0] == s[0]].index(key)
@@ -107,7 +108,7 @@ def capture(c, key, button, hold_a=True):
 c = C(xbe); c.boot()
 ini = bytes(c.e.fileb)
 tpl = g.template()[0]
-check('first run: the new CrystalHD.ini ends with the [Controls] section, all Default', ini.endswith(tpl) and len(ini) == 0x1FAA + 1386 + len(tpl), (len(ini), len(tpl)))
+check('first run: the new CrystalHD.ini ends with the [Controls] section, all Default', ini.endswith(tpl) and len(ini) == 0x1FAA + 1391 + len(tpl), (len(ini), len(tpl)))
 for n in (1, 2):
     d = all_match(c.e, n, {})
     check('preset %d, nothing changed: all 145 actions return exactly the game\'s own button' % n, not d, d[:5])
@@ -139,13 +140,13 @@ check('with nothing changed the pad state is not touched', v == {UP: 1, LS: 1, S
 # ---------------------------------------------------------------- the menu
 c.ini = ini; c.boot(); load(c.e, 1)
 c.open(); seq = []
-for ev in (7, 7, 7, 7, 8, 8, 8, 8):
+for ev in (7, 7, 7, 7, 7, 8, 8, 8, 8, 8):
     c.press(ev); seq.append(c.e.r8(TAB))
-check('LT/RT walk four pages and wrap', seq == [1, 2, 3, 0, 3, 2, 1, 0], seq)
+check('LT/RT walk five pages and wrap', seq == [1, 2, 3, 4, 0, 4, 3, 2, 1, 0], seq)
 for set_, n in enumerate((16, 9, 6)):
     nav(c, set_, 0); seen = []
-    for _ in range(n + 2): c.press(1); seen.append(c.e.r8(SEL))
-    check('%s: down walks %d rows and wraps' % (g.SETS[set_], n + 2), seen == list(range(1, n + 2)) + [0], seen)
+    for _ in range(n + 3): c.press(1); seen.append(c.e.r8(SEL))
+    check('%s: down walks %d rows and wraps' % (g.SETS[set_], n + 3), seen == list(range(2, n + 3)) + [0, 1], seen)
 nav(c, 0, 0); names = []
 for ev in (3, 3, 3, 2, 2, 2, 4, 4, 4):
     c.press(ev); w = frame(c); names.append('fire / attack' if 'fire / attack' in w else 'accelerate' if 'accelerate' in w else 'throttle' if 'throttle' in w else w)
@@ -160,7 +161,7 @@ set_pad(c.e, {}); frame(c)
 c.now += 1100; w = frame(c); check('countdown shows 2', 'press a button... 2' in w, w)
 c.now += 1000; w = frame(c); check('countdown shows 1', 'press a button... 1' in w, w)
 for ev in (0, 1, 2, 3, 5, 7, 8): c.press(ev)
-check('menu buttons do nothing while waiting', (c.e.r8(TAB), c.e.r8(SEL), c.e.r32(ST)) == (3, rowno('FootJump')[1], 1))
+check('menu buttons do nothing while waiting', (c.e.r8(TAB), c.e.r8(SEL), c.e.r32(ST)) == (4, rowno('FootJump')[1] + 1, 1))
 c.now += 1000; w = frame(c); check('after 3 seconds it gives up and nothing changes', 'press a button' not in w and bytes(c.e.fileb) == before and not all_match(c.e, 1, {}), w)
 
 capture(c, 'FootJump', Y)
@@ -221,7 +222,7 @@ for W, H in ((640, 480), (720, 480), (1280, 720), (720, 576), (1920, 1080)):
     cc = C(xbe, W, H); cc.boot(); load(cc.e, 1); n_bad = 0
     for set_, n in enumerate((16, 9, 6)):
         nav(cc, set_, 0)
-        for sel in range(n + 2):
+        for sel in range(n + 3):
             for o in M.draw(cc.e):
                 if o[0] == 'r' and not (0 <= o[1] < o[3] <= W and 0 <= o[2] < o[4] <= H): n_bad += 1
                 if o[0] == 't' and not (o[1] >= 0 and o[1] < W and o[2] <= H and len(o[7]) < 48): n_bad += 1

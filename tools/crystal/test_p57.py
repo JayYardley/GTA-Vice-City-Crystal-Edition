@@ -102,19 +102,10 @@ for fl, want in ((0x1E, 1), (0x0E, 0)):
     eip = run(e, 0x1837F1, [0x1837F9], regs={UC_X86_REG_EDI: OBJ}, count=50)
     check('settings load: the loaded block takes the live HUD and radar', (e.r8(OBJ + 0x1C), e.r32(OBJ + 0x18)) == (0, 2))
     check('settings load: FLG 0x%X -> trails %d' % (fl, want), eip == 0x1837F9 and bytes(e.uc.mem_read(0x2C5258, 1)) == bytes([want]))
-# title text hook
+# the Display page keeps its own title again (the retitling hook was removed in P85)
 call = bytes(e.uc.mem_read(0x1A8E4B, 5)); tgt = (0x1A8E4B + 5 + struct.unpack('<i', call[1:])[0]) & 0xFFFFFFFF
-check('title hook call retargeted to %X' % tgt, call[0] == 0xE8 and tgt == A['MYTXT'])
+check('title text call goes to the text hook the base build had', call[0] == 0xE8 and tgt == 0x5D506A)
 def u16(s): return s.encode('utf-16le') + b'\0\0'
-for txt, hit in (('Display', 1), ('DISPLAY', 1), ('display', 1), ('Displays', 0), ('Brightness', 0), ('Dis', 0)):
-    e = new(xbe); sp = STACK + 0x70000; strp = STACK + 0x60000
-    e.uc.mem_write(strp, u16(txt)); e.uc.mem_write(sp, struct.pack('<IIII', 0x5D506A, 0x1111, strp, 0x3333))
-    e.stops = {0x5D506A}; e.uc.reg_write(UC_X86_REG_ESP, sp); e.uc.reg_write(UC_X86_REG_EBP, STACK + 0x80000)
-    try: e.uc.emu_start(A['MYTXT'], 0, count=400)
-    except Exception as ex: pass
-    got = struct.unpack('<I', bytes(e.uc.mem_read(sp + 8, 4)))[0]
-    done = e.uc.reg_read(UC_X86_REG_EIP) == 0x5D506A
-    check('title text %r -> %s' % (txt, 'Crystal Config' if hit else 'unchanged'), done and (got == A['U_CC'] if hit else got == strp) and e.uc.reg_read(UC_X86_REG_ESP) == sp)
 # brightness handler: left -0x20, right/A +0x20, clamp 0..0x100, then applies via 0x183A0D
 for start, ev, want in ((0x80, 2, 0x60), (0x80, 3, 0xA0), (0x80, 4, 0xA0), (0, 2, 0), (0x100, 3, 0x100), (0xF0, 3, 0x100), (0x10, 2, 0)):
     e = new(xbe); e.uc.mem_write(OBJ + 0x78, struct.pack('<I', start))

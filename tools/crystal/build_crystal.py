@@ -21,7 +21,7 @@ FLG, SPDB, SBUF, TENTH = 0x600F40, 0x600F41, 0x600F10, 0x5ECF50
 FOVB, FOLB = 0x600F42, 0x600F43   # field of view in degrees; camera follow 1..10
 RDB, PDB = 0x600F44, 0x600F45     # render distance 100..180 percent; pedestrian density 50..200 percent
 TDB = 0x600F46                    # traffic density 50..150 percent
-MENU_VA = 0x606000                # the full-screen Crystal Config menu (crystal_menu.c) lives past the options block
+MENU_VA = 0x628000                # the full-screen Crystal Config menu (crystal_menu.c), at the top of .crx
 INI_OFS = 0x1FAA         # Crystal options are appended to CrystalHD.ini after the stock sections (stock size 0x1F70)
 TAIL_LO, TAIL_HI = 0x601000, 0x606000
 
@@ -31,9 +31,10 @@ def asm(code, addr):
     return bytes(enc)
 
 
-NEW_VA, NEW_SZ = 0x601000, 0x27000
+NEW_VA, NEW_SZ = 0x601000, 0x2D000
+RAM_STREAM, RAM_CARS = 48 << 20, 18     # streaming budget and car models kept loaded when there is more than 64MB
 CTL_VA = 0x621000          # controller mapping (controls.c), above the radar in .crx
-DEF_VA = 0x624000          # first-run CrystalHD.ini image, at the top of .crx
+DEF_VA = 0x624800          # first-run CrystalHD.ini image, at the top of .crx
 RADAR_VA = 0x60A000      # crystal radar code and art (radar.c, radar_atlas.h), in the upper part of .crx
 
 
@@ -69,7 +70,8 @@ def add_section(d, name=b'.crx\0', size=NEW_SZ, flags=7):   # writable: the rada
 
 
 MENU_EXTERN = dict(G_SOUND=0x2E5AC, G_BRIGHT=0x183A0D, G_DRAW_STOCK=0x5DCCEA, G_CAL_BEGIN=0x5D8046, G_CAL_ENTER=0x5DAA0F,
-                   G_IN_NONE=0x5D86D6, G_IN_RET=0x5D8A1F, G_PAD_RT=0x5D7EB4, G_PAD_NEXT=0x5D7EBC, G_PAD_DONE=0x5D7E8F, G_OPEN=0x5D8A72)
+                   G_IN_NONE=0x5D86D6, G_IN_RET=0x5D8A1F, G_PAD_RT=0x5D7EB4, G_PAD_NEXT=0x5D7EBC, G_PAD_DONE=0x5D7E8F, G_OPEN=0x5D8A72,
+                   G_TEXT=0x1A75A0)
 
 
 def compile_menu(defs):
@@ -135,7 +137,7 @@ def compile_radar(res2):
         subprocess.check_call(['ld', '-m', 'elf_i386', '-T', ld, '--build-id=none', '-e', 'radar_disc_stub',
                                '--defsym=game_set_sprite=0x1259C0', '--defsym=game_radar_sprite=0xA1AC2',
                                '--defsym=game_load_sprite=0x124FAF', '--defsym=game_icon_xlu=0x5ECDA0', '--defsym=game_icon_rect=0x5ECDD0',
-                               '--defsym=game_sight=0x5DC92B', '--defsym=game_arrow=0xA19B2', '--defsym=game_help_print=0x5DC7AE',
+                               '--defsym=game_sight=0x5DC92B', '--defsym=game_hud_draw=0x118232', '--defsym=game_arrow=0xA19B2', '--defsym=game_help_print=0x5DC7AE',
                                '--defsym=game_draw_rect=0x1259D5', o, '-o', elf])
         subprocess.check_call(['objcopy', '-O', 'binary', '-j', '.m', elf, out])
         sym = {f[2]: int(f[0], 16) for f in (l.split() for l in subprocess.check_output(['nm', elf], text=True).splitlines()) if len(f) == 3}
@@ -991,15 +993,15 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
                b'; Field of view for normal play: 70 (stock) to 90.\r\n'
                b'Fov=70\r\n'
                b'; Render distance in percent: 100 (stock) to 180, steps of 10.\r\n'
-               b'; Also set in Crystal Config > Game.\r\n'
+               b'; Also set in Crystal Config > World.\r\n'
                b'RenderDistance=100\r\n'
                b'; Pedestrian density in percent: 050 to 200, steps of 25. 100 = stock.\r\n'
-               b'; Also set in Crystal Config > Game.\r\n'
+               b'; Also set in Crystal Config > World.\r\n'
                b'PedDensity=100\r\n'
                b'; Traffic density in percent: 050 to 150, steps of 25. 100 = stock.\r\n'
-               b'; Also set in Crystal Config > Game.\r\n'
+               b'; Also set in Crystal Config > World.\r\n'
                b'TrafficDensity=100\r\n'
-               b'; Motion trails. 0 = off, 1 = on. Also set in Crystal Config > Trails.\r\n'
+               b'; Motion trails. 0 = off, 1 = on. Also set in Crystal Config > Graphics.\r\n'
                b'Trails=1\r\n'
                b'; HUD. 0 = off, 1 = on. Also set in Crystal Config > HUD.\r\n'
                b'Hud=1\r\n'
@@ -1280,12 +1282,6 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
     def keep_radf(a):   # the radar apply step of the frame hook; a failed save takes its own "radar failed" path
         return ('mov dword ptr [0x5A4BF4],eax\nmov dword ptr [0x440E7C],eax\ncall 0x%X\nmov dword ptr [0x5D4FF4],eax\ntest eax,eax\njne 0x5D5FA6\n'
                 'mov eax,dword ptr [0x5D4254]\nmov dword ptr [0x5A4BF4],eax\nmov dword ptr [0x440E7C],eax\njmp 0x5D5F92' % a['SAVE'])
-    DSP = ''.join(c + '\0' for c in 'display').encode('latin1') + b'\0\0'
-    def mytxt(a):  # stock text draw (0x1A8E4B): rename the Display page title
-        return ('pushfd\npushad\nmov esi,[esp+0x2C]\ntest esi,esi\nje L_out\nmov edi,0x%X\nmov ecx,8\n'
-                'L_c:\nmovzx eax,word ptr [esi]\nmovzx edx,word ptr [edi]\ncmp eax,0x41\njb L_f\ncmp eax,0x5A\nja L_f\nor eax,0x20\n'
-                'L_f:\ncmp eax,edx\njne L_out\nadd esi,2\nadd edi,2\ndec ecx\njne L_c\nmov dword ptr [esp+0x2C],0x%X\n'
-                'L_out:\npopad\npopfd\njmp 0x5D506A' % (a['U_DSP'], a['U_CC']))
     def spd(a):
         return '''
             push ebp
@@ -1870,6 +1866,29 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
             jae 0x5E8528
             jmp 0x5E8508"""
 
+    # ---- 128MB: at streaming start-up, ask the kernel how much RAM there is.  64MB consoles keep the game's own numbers
+    # (18MB of models and textures, 12 car models); with more, 48MB and 18 (the list behind the latter holds 20).
+    def ram(a):
+        return '''
+            mov dword ptr [0x2C56EC],edi
+            pushfd
+            pushad
+            sub esp,0x24
+            mov dword ptr [esp],0x24
+            push esp
+            call dword ptr [0x28E060]
+            test eax,eax
+            jl L_done
+            cmp dword ptr [esp+4],0x5000
+            jbe L_done
+            mov dword ptr [0x2C56E8],0x%X
+            mov dword ptr [0x2C56EC],%d
+          L_done:
+            add esp,0x24
+            popad
+            popfd
+            ret''' % (RAM_STREAM, RAM_CARS)
+
     items = [
         ('RES2', res2, 16), ('CAND', cand, 4), ('AUD', aud, 4),
         ('TPL', TPL_TXT, 4), ('TRLR', b'[Launch]\r\nMod=' + b' ' * 42 + b'\r\n', 1), ('KEYS', KEYS_BLOB, 1),
@@ -1882,11 +1901,10 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
         ('RDBAR', bar(RDB, 100, 180, 10, 0), 4), ('PDBAR', bar(PDB, 50, 200, 25, 1), 4),
         ('NUMSTR', numstr, 4), ('FOLSTEP', stepper(FOLB, 1, 10, 1), 4), ('FOVSTEP', stepper(FOVB, 70, 90, 5), 4), ('FOVX', fovx, 4), ('S_OFF', b'Off\0', 1), ('S_ON', b'On\0', 1),
         ('LOADOPT', loadopt, 4), ('SAVE', saveopt, 4), ('TOG2', toggle(2), 4), ('TOG4', toggle(4), 4), ('TOG8', toggle(8), 4),
-        ('SPD', spd, 4), ('TOGT', togt, 4), ('TOGS', togs, 4), ('TOGH', togh, 4), ('TAPPLY', tapply, 4), ('MYTXT', mytxt, 4),
+        ('SPD', spd, 4), ('TOGT', togt, 4), ('TOGS', togs, 4), ('TOGH', togh, 4), ('TAPPLY', tapply, 4), 
         ('KTRL', keep_trl, 4), ('KHUD', keep_hud, 4), ('KRAD', keep_rad, 4), ('KRADF', keep_radf, 4),
-        ('U_ADV', 'ADVANCED SETTINGS\0'.encode('utf-16le'), 2), ('S_ADV', b'Advanced Settings\0', 1), ('S_BADV', b'B: Advanced Settings\0', 1),
-        ('U_DSP', DSP, 2), ('U_CC', ''.join(c + '\0' for c in 'Crystal Config').encode('latin1') + b'\0\0', 2), ('SPDSTR', spdstr, 4), ('MAP', mapper, 4), ('LBL', label, 4), ('VAL', value, 4), ('HND', handler, 4),
-        ('BOOT', boot, 4), ('MFIX', mfix, 4),
+        ('SPDSTR', spdstr, 4), ('MAP', mapper, 4), ('LBL', label, 4), ('VAL', value, 4), ('HND', handler, 4),
+        ('BOOT', boot, 4), ('MFIX', mfix, 4), ('RAM', ram, 4),
         ('HFA', hfa, 4), ('HGT', hgate, 4),
         ('ORBX', lambda a: orb, 16),  ('BARK', struct.pack('<2f', 8.5, 8.0), 4), ('BARY', bary, 4),
     ]
@@ -1920,7 +1938,7 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
         assert len(blob) == sizes[nm], nm
         place(A_[nm], blob, nm)
     A_['DEFIMG'] = DEF_VA                               # too big for the options block now
-    assert DEF_VA + len(DEFIMG) <= NEW_VA + NEW_SZ and not any(d[off(DEF_VA):off(DEF_VA) + len(DEFIMG)])
+    assert DEF_VA + len(DEFIMG) <= MENU_VA and not any(d[off(DEF_VA):off(DEF_VA) + len(DEFIMG)])
     place(DEF_VA, DEFIMG, 'default ini image')
     used = sum(sizes.values())
     print('options block: %d bytes of code/data placed, ini block %d bytes at +0x%X' % (used, LEN, INI_OFS))
@@ -1929,11 +1947,6 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
     def rel(op, va, tgt): return asm('%s 0x%X' % (op, tgt), va)
     for va in (0x5DE7BF, 0x5DE7E7, 0x5E7CAD, 0x5E82A8):
         patch(va, rel('call', va, 0x5E7A17), rel('call', va, A_['RES2']), 'folder redirect')
-    # the Display page is "Crystal Config" now, so the row and window it opens are "Advanced Settings"
-    mov = lambda reg, va: asm('mov %s,0x%X' % (reg, va), 0x601800)
-    for va, reg, was, new in ((0x5D7182, 'eax', 0x5DA3F0, 'U_ADV'), (0x5E736B, 'esi', 0x5DA3F0, 'U_ADV'),
-                              (0x5D85CE, 'eax', 0x5DA20F, 'S_ADV'), (0x5E7F2B, 'eax', 0x5E8E4A, 'S_BADV')):
-        patch(va, mov(reg, was), mov(reg, A_[new]), 'rename ' + new)
     patch(0x5DFE99, bytes.fromhex('8b458cc60000'), rel('jmp', 0x5DFE99, 0x5DFD97), 'full table: skip the file, keep the pack')
     patch(0x5DFEF1, bytes.fromhex('83f87f77a3'), rel('jmp', 0x5DFEF1, A_['CAND']), 'name guessing')
     patch(0x5E3585, rel('je', 0x5E3585, 0x5E3027), rel('je', 0x5E3585, 0x5E31B5), 'guess not added: skip')
@@ -1945,7 +1958,6 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
     patch(0x5DCC42, bytes.fromhex('83f806' '0f84551b0000'), jmp(0x5DCC42, A_['VAL']), 'value hook')
     patch(0x5DCB84, bytes.fromhex('83f802750a'), jmp(0x5DCB84, A_['HND']), 'handler hook')
     tpatch(0x1837F1, bytes.fromhex('8a4715a258522c00'), jmp(0x1837F1, A_['TAPPLY']) + b'\x90' * 3, 'trails from ini')
-    tpatch(0x1A8E4B, bytes.fromhex('e81ac24200'), b'\xe8' + struct.pack('<i', A_['MYTXT'] - (0x1A8E4B + 5)), 'display title text')
     # ---- archive pair check: a pack's gta3.dir used to have to match the stock directory byte for byte (same length, same names in the
     # same order, no bigger entries), so any mod that adds or reorders models was refused ("Archive pair invalid").  The pack directory is
     # now compared with itself; the structural checks on it (entry layout, names, offsets and sizes inside the pack .img) all remain.
@@ -1989,6 +2001,16 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
     assert [csym['ctl_entry']] == [CTL_VA]
     tpatch(0x178909, bytes.fromhex('8b0496c9c3'), jmp(0x178909, csym['ctl_lookup']), 'button lookup')
     tpatch(0x81721, asm('call 0x81B51', 0x81721), asm('call 0x%X' % csym['ots_stub'], 0x81721), 'shoulder camera')
+    # shoulder view: its own right-stick aim in place of the orbit, and the player's shots sent to the crosshair
+    tpatch(0x72F4A, asm('jmp 0x%X' % ORB, 0x72F4A), asm('jmp 0x%X' % csym['ots_cam_stub'], 0x72F4A), 'shoulder aim')
+    for va, what in ((0x16C0CD, 'shoulder shots'), (0x16E856, 'shoulder shotgun')):
+        tpatch(va, asm('call 0xAAB4D', va), asm('call 0x%X' % csym['ots_shot_stub'], va), what)
+    tpatch(0xC14B7, asm('call 0xECA22', 0xC14B7), asm('call 0x%X' % csym['ots_arm_stub'], 0xC14B7), 'shoulder arm')
+    # ---- 128MB ----
+    flags, = struct.unpack_from('<I', d, 0x124)
+    assert flags == 7, flags                              # mount + format utility drive, "limit to 64MB"
+    d[0x124:0x128] = struct.pack('<I', flags & ~4)
+    tpatch(0x125EE5, bytes.fromhex('893dec562c00'), asm('call 0x%X' % A_['RAM'], 0x125EE5) + b'\x90', 'ram budget')
     tpatch(0x93B96, asm('call 0x93EA6', 0x93B96), asm('call 0x%X' % csym['ctl_pad'], 0x93B96), 'pad update')
     build.ctl_sym = csym
     print('controls: %d bytes at 0x%X' % (len(ctl), CTL_VA))
@@ -1996,7 +2018,7 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
     # ---- full-screen tabbed Crystal Config menu (crystal_menu.c): replaces the old popup's drawing and input ----
     menu, sym = compile_menu(dict(SAVE_FN=A_['SAVE'], APPLY_FN=A_['APPLY'], TOGT_FN=A_['TOGT'], TOGS_FN=A_['TOGS'],
                                   TOGH_FN=A_['TOGH'], TOG2_FN=A_['TOG2'], TOG4_FN=A_['TOG4'], TOG8_FN=A_['TOG8'], MKDIR_FN=0x5E030A))
-    assert not any(d[off(MENU_VA):off(MENU_VA) + len(menu)]) and MENU_VA + len(menu) <= RADAR_VA
+    assert not any(d[off(MENU_VA):off(MENU_VA) + len(menu)]) and MENU_VA + len(menu) <= NEW_VA + NEW_SZ
     place(MENU_VA, menu, 'crystal menu')
     patch(0x5D95ED, jmp(0x5D95ED, 0x5DCCEA), jmp(0x5D95ED, sym['menu_draw_entry']), 'menu draw')
     patch(0x5D86AA, bytes.fromhex('837d0c01772d'), jmp(0x5D86AA, sym['menu_input_entry']) + b'\x90', 'menu input')
@@ -2007,6 +2029,21 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
         (tpatch if va < 0x200000 else patch)(va, bytes.fromhex(old), jmp(va, A_[name]) + b'\x90' * (len(old) // 2 - 5), 'keep ' + what)
     # D:\modpacks used to be created at every start. On Xbox 360 that may crash, so only Mod Hub creates it, on request.
     patch(0x5E8362, b'\xe8' + struct.pack('<i', 0x5E030A - 0x5E8367), b'\x90' * 5, 'no modpacks folder at start-up')
+    # ---- Trails split into its parts (trails.c): lighting, colour boost and motion blur switch separately ----
+    tpatch(0x12EFB1, bytes.fromhex('a058522c00'), asm('call 0x%X' % sym['trl_light'], 0x12EFB1), 'trails lighting')
+    tpatch(0x11D760, bytes.fromhex('381d58522c00'), asm('call 0x%X' % sym['trl_pass'], 0x11D760) + b'\x90', 'trails pass')
+    tpatch(0x11DB98, asm('call 0x278090', 0x11DB98), asm('call 0x%X' % sym['trl_const_stub'], 0x11DB98), 'trails blur colour')
+    # ---- the game's Display page leads to Crystal Config and nowhere else (display_page.c) ----
+    patch(0x5D50A2, jmp(0x5D50A2, 0x1A75A0), jmp(0x5D50A2, sym['dsp_text_entry']), 'display page text')
+    patch(0x5D5033, asm('call 0x1AF920', 0x5D5033), asm('call 0x%X' % sym['dsp_draw'], 0x5D5033), 'display page draw')
+    patch(0x5D512B, asm('call 0x5D5CAA', 0x5D512B), asm('call 0x%X' % sym['dsp_pad'], 0x5D512B), 'display page buttons')
+    # the row that opens Crystal Config is now the top one (menu keyframe 40; it was the fifth, 44), and the fourth
+    # row (43) no longer switches the HUD
+    patch(0x5D5CE8, bytes.fromhex('83eb2b09ce83fb01'), bytes.fromhex('83eb2809ce83fb00'), 'display page: A on the top row')
+    patch(0x5D5D9C, bytes.fromhex('83f82b'), bytes.fromhex('83f87f'), 'display page: no HUD row')
+    patch(0x5D5DB7, bytes.fromhex('83f82c'), bytes.fromhex('83f828'), 'display page: open from the top row')
+    patch(0x5D5EB7, bytes.fromhex('83f82c'), bytes.fromhex('83f828'), 'display page: stays open on the top row')
+    patch(0x5D584A, bytes.fromhex('837de42c'), bytes.fromhex('837de428'), 'display page: drawn on the top row')
     build.sym = sym
     print('menu: %d bytes at 0x%X' % (len(menu), MENU_VA))
 
@@ -2025,7 +2062,8 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
                                (0x118A1A, 0x5DC92B, 'hud_cross_stub', 'crosshair'),
                                (0x9FA7E, 0xA19B2, 'hud_arrow_stub', 'player arrow'),
                                (0x11BFB5, 0x5DC7AE, 'hud_help_stub', 'help text'),
-                               (0x113E48, 0x1259D5, 'hud_box_stub', 'help box')):
+                               (0x113E48, 0x1259D5, 'hud_box_stub', 'help box'),
+                               (0x8F836, 0x118232, 'hud_draw_stub', 'shoulder crosshair')):
         tpatch(va, asm('call 0x%X' % old, va), asm('call 0x%X' % rsym[stub], va), tag)
     # cutscene bars (adaptive: even heights) and subtitles (inside the bottom bar, on a translucent backing)
     patch(0x5DCAF8, asm('call 0x5E3803', 0x5DCAF8), asm('call 0x%X' % rsym['hud_bars_stub'], 0x5DCAF8), 'even cutscene bars')

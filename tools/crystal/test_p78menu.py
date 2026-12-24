@@ -45,6 +45,7 @@ def game(ini=BASE_INI, **kw):
     e.uc.hook_add(UC_HOOK_CODE, lambda uc, a, s, _: opens.append(1), begin=KERN + 0x100, end=KERN + 0x100)
     return e
 def press(e, ev):
+    e.fake.setdefault(0x19982D, 600)     # the millisecond clock: a tab change reads it
     eip = e.call(0x5D8617, args=(ST, ev), stop=[0x5DAA0F], max_ins=2000000)
     return 'CAL' if eip == 0x5DAA0F else e.reg(UC_X86_REG_EAX)
 def at(e, tab, row): e.w8(TAB, tab); e.w8(SEL, row)
@@ -53,16 +54,16 @@ def quiet(e):
     return e
 def key(block, k): return block.split(b'\r\n' + k + b'=')[1].split(b'\r\n')[0]
 
-ROWS = (9, 7, 9)   # settings + Mod Hub + Restart
+ROWS = (9, 7, 5, 7)   # settings + Mod Hub + Restart
 for tab, n in enumerate(ROWS):
     e = quiet(game()); at(e, tab, 0); seen = []
     for _ in range(n): press(e, 1); seen.append(e.r8(SEL))
     press(e, 0)
     check('tab %d: down walks %d rows and wraps, up wraps back' % (tab, n), seen == list(range(1, n)) + [0] and e.r8(SEL) == n - 1 and e.r32(ST + 4) == 0, seen)
 e = quiet(game()); at(e, 0, 3); seq = []
-for ev in (7, 7, 7, 7, 8, 8, 8, 8):
+for ev in (7, 7, 7, 7, 7, 8, 8, 8, 8, 8):
     press(e, ev); seq.append((e.r8(TAB), e.r8(SEL)))
-check('RT and LT change page (wrapping) and go to its first row', seq == [(1, 0), (2, 0), (3, 0), (0, 0), (3, 0), (2, 0), (1, 0), (0, 0)], seq)
+check('RT and LT change page (wrapping) and go to its first row', seq == [(1, 0), (2, 0), (3, 0), (4, 0), (0, 0), (4, 0), (3, 0), (2, 0), (1, 0), (0, 0)], seq)
 check('changing page writes nothing', not opens)
 
 def stepping(tab, row, mem, values, start, name, inikey=None, fmt=None):
@@ -82,35 +83,34 @@ def stepping(tab, row, mem, values, start, name, inikey=None, fmt=None):
     f = quiet(game()); at(f, tab, row); f.ini = None; press(f, 3)
     check('%s: failed save puts the value back' % name, f.r8(mem) == start and f.r8(FAIL_) == 1, f.r8(mem))
     return e
-stepping(1, 2, SPDB, list(range(3, 28)), 10, 'camera speed', b'CameraSpeed', lambda v: b'%03d' % (v * 10))
-stepping(1, 3, FOLB, list(range(1, 11)), 6, 'camera follow', b'CameraFollow', lambda v: b'%02d' % v)
-stepping(1, 4, FOVB, [70, 75, 80, 85, 90], 70, 'FOV', b'Fov', lambda v: b'%02d' % v)
-stepping(2, 2, RDB, list(range(100, 181, 10)), 100, 'render distance', b'RenderDistance', lambda v: b'%03d' % v)
-stepping(2, 3, PDB, list(range(50, 201, 25)), 100, 'ped density', b'PedDensity', lambda v: b'%03d' % v)
-stepping(2, 4, TDB, [50, 75, 100, 125, 150], 100, 'traffic density', b'TrafficDensity', lambda v: b'%03d' % v)
+stepping(3, 2, SPDB, list(range(3, 28)), 10, 'camera speed', b'CameraSpeed', lambda v: b'%03d' % (v * 10))
+stepping(3, 3, FOLB, list(range(1, 11)), 6, 'camera follow', b'CameraFollow', lambda v: b'%02d' % v)
+stepping(3, 4, FOVB, [70, 75, 80, 85, 90], 70, 'FOV', b'Fov', lambda v: b'%02d' % v)
+stepping(2, 0, RDB, list(range(100, 181, 10)), 100, 'render distance', b'RenderDistance', lambda v: b'%03d' % v)
+stepping(2, 1, PDB, list(range(50, 201, 25)), 100, 'ped density', b'PedDensity', lambda v: b'%03d' % v)
+stepping(2, 2, TDB, [50, 75, 100, 125, 150], 100, 'traffic density', b'TrafficDensity', lambda v: b'%03d' % v)
 
-e = quiet(game()); at(e, 2, 4); press(e, 3)
+e = quiet(game()); at(e, 2, 2); press(e, 3)
 check('traffic change applies to the game at once', e.r32(0x2BFFFC) == 15 and abs(fl(e, 0x2C2FA0) - 0.75) < 1e-6)
 press(e, 2); check('back to 100 restores exact stock values', traffic(e) == STOCK_TRAFFIC)
 press(e, 3); block = saved[-1]
 f = boot(xbe, b'\0' * 0x1FAA + block)
 check('the saved block loads back the same', f.r8(TDB) == 125 and f.r8(RDB) == 100 and f.r8(FLG) == 0x1E and f.r8(SPDB) == 10, key(block, b'TrafficDensity'))
 
-for tab, row, name, bit, inikey, right_is_set in ((1, 0, 'camera mode', 4, b'ModernCamera', True), (2, 0, 'frame rate', 2, b'Fps60', True),
-                                                  (2, 5, 'trails', 16, b'Trails', False), (2, 6, 'deadzone fix', 8, b'DeadzoneFix', False)):
+for tab, row, name, bit, inikey, right_is_set in ((3, 0, 'camera mode', 4, b'ModernCamera', True), (1, 0, 'frame rate', 2, b'Fps60', True),
+                                                  (4, 0, 'deadzone fix', 8, b'DeadzoneFix', False)):
     e = quiet(game()); at(e, tab, row)
     to_clear, to_set = (2, 3) if right_is_set else (3, 2)
     press(e, to_set); check('%s: already selected side does nothing' % name, e.r8(FLG) == 0x1E and not opens)
     press(e, to_clear); check('%s: other side selects it and saves' % name, e.r8(FLG) == 0x1E & ~bit and key(saved[-1], inikey) == b'0', hex(e.r8(FLG)))
-    if name == 'trails': check('trails reaches the game', e.r8(0x2C5258) == 0 and e.r8(0x5A4BF1) == 0)
     press(e, to_clear); check('%s: stops at the end' % name, e.r8(FLG) == 0x1E & ~bit and len(saved) == 1)
     press(e, 4); check('%s: A steps to the next button' % name, e.r8(FLG) == 0x1E and key(saved[-1], inikey) == b'1')
     f = quiet(game()); at(f, tab, row); f.ini = None; press(f, to_clear)
     check('%s: failed save puts it back' % name, f.r8(FLG) == 0x1E and f.r8(FAIL_) == 1)
 
-e = quiet(game()); at(e, 2, 5); e.w8(0x2C5258, 0); press(e, 2)
+e = quiet(game()); at(e, 1, 2); e.w8(0x2C5258, 0); press(e, 2)
 check('trails changed elsewhere: choosing On still turns them on', e.r8(0x2C5258) == 1 and e.r8(FLG) & 16)
-for row, name, mems in ((4, 'HUD', (0x440E7A, 0x5A4BF8)), (5, 'subtitles', (0x5A4BDC, 0x440E90))):
+for row, name, mems in ((3, 'HUD', (0x440E7A, 0x5A4BF8)), (5, 'subtitles', (0x5A4BDC, 0x440E90))):
     e = quiet(game()); at(e, 0, row)
     press(e, 3); a = [e.r8(m) for m in mems]; press(e, 3); b = [e.r8(m) for m in mems]; press(e, 2); c = [e.r8(m) for m in mems]
     check('%s: right = Off, left = On, both copies follow' % name, a == b == [0, 0] and c == [1, 1], (a, b, c))
@@ -132,26 +132,26 @@ for ev in (3, 3, 3, 2): press(e, ev)
 check('brightness steps by 32, stops at 256, applies it', e.r32(0x5A4BE0) == 224 and got == [256, 224], got)
 
 # radar: the popup asks the frame hook to do the change (return code 5)
-e = quiet(game()); at(e, 0, 3); r = press(e, 3)
+e = quiet(game()); at(e, 0, 4); r = press(e, 3)
 check('radar: right requests Blips', (r, e.r32(ST + 0x18), e.r32(ST + 8)) == (5, 1, 1), r)
 r = press(e, 3); check('radar: no input while the change is pending', r == 0 and e.r32(ST + 0x18) == 1)
 for frm, v in ((0, 1), (1, 2), (2, 0)):      # the frame hook must be able to finish the request, or every button goes dead
     e = quiet(game()); R = 0x5D4240; w = {}          # the frame hook works on the game's own popup struct
-    e.uc.mem_write(R, bytes(0xF8)); e.w32(R, 1); e.w32(R + 0x10, 1); e.w32(R + 0x14, frm); e.w32(0x440E7C, frm); at(e, 0, 3)
+    e.uc.mem_write(R, bytes(0xF8)); e.w32(R, 1); e.w32(R + 0x10, 1); e.w32(R + 0x14, frm); e.w32(0x440E7C, frm); at(e, 0, 4)
     e.fn[0x1840C9] = lambda e: w.__setitem__('v', e.r32(e.reg(UC_X86_REG_ESP) + 4))
     e.fn[0x1B04C0] = lambda e: e.uc.reg_write(UC_X86_REG_EAX, w['v'])
     go = lambda ev: (e.call(0x5D8617, args=(R, ev), stop=[0x5DAA0F], max_ins=2000000), e.reg(UC_X86_REG_EAX))[1]
     r = go(4); e.call(0x5D5F46, eax=r, ebx=1, stop=0x5D5FB1); go(1)
     got = (r, e.r32(R + 8), e.r32(0x440E7C), e.r8(SEL))
-    check('radar %d -> %d completes and the menu still responds' % (frm, v), got == (5, 0, v, 4), got)
-e = quiet(game()); at(e, 0, 3); r = press(e, 2); check('radar: left of the first button does nothing', r == 0 and e.r32(ST + 8) == 0)
+    check('radar %d -> %d completes and the menu still responds' % (frm, v), got == (5, 0, v, 5), got)
+e = quiet(game()); at(e, 0, 4); r = press(e, 2); check('radar: left of the first button does nothing', r == 0 and e.r32(ST + 8) == 0)
 e.w32(ST + 0x10, 0); r = press(e, 3); check('radar unavailable: ignored', r == 0 and e.r32(ST + 8) == 0)
 
 # actions
 e = quiet(game()); at(e, 0, 0); e.fake[0x5D8046] = 1
 r = press(e, 4); check('Screen Calibration opens the stock calibration path', r == 'CAL', r)
 e = quiet(game()); at(e, 0, 0); r = press(e, 3); check('left/right on an action row does nothing', r == 0 and e.r32(ST) == 1)
-for tab in range(3):
+for tab in range(4):
     e = quiet(game()); at(e, tab, ROWS[tab] - 1); hit = []
     e.fn[0x5E0B75] = lambda e: hit.append(1)
     for ev in (2, 3): press(e, ev)
@@ -200,6 +200,7 @@ for mask, ev in ((1, 0), (2, 1), (4, 2), (8, 3), (0x10, 4), (0x20, 5), (0x40, 6)
     check('button mask %#x -> event %d' % (mask, ev), pad(mask) == (1, ev), pad(mask))
 check('LT is left alone in screen calibration', pad(0x80, popup=2) == (0, 99))
 e = new(xbe); e.w32(TAB, 0x01040102); e.w32(FAIL_, 0x0101)
+e.fake[0x19982D] = 600
 e.call(target(0x5D5E90), args=(ST, 0), max_ins=100)
 check('opening the menu starts on Display, first row', bytes(e.uc.mem_read(TAB, 6)) == bytes(6))
 for mode, want in ((2, 0x5DCCEA),):
@@ -209,18 +210,22 @@ for mode, want in ((2, 0x5DCCEA),):
 
 # ---- drawing ----
 for W, H in ((640, 480), (720, 480), (1280, 720), (720, 576), (1920, 1080)):
-    for tab in range(3):
+    for tab in range(4):
         for sel in range(ROWS[tab]):
             e = boot(xbe, BASE_INI, W, H); at(e, tab, sel); ops = draw(e)
             for o in ops:
                 if o[0] == 'r':
                     assert 0 <= o[1] < o[3] <= W and 0 <= o[2] < o[4] <= H, (W, H, o)
+                elif o[0] == 'q':
+                    assert all(-2 <= x <= W + 2 and -2 <= y <= H + 2 for x, y, _ in o[1]), (W, H, o)
                 else:
                     wd = sum(glyphs()[1].get(ord(c), (0, 0, 10, 0))[2] - glyphs()[1].get(ord(c), (0, 0, 10, 0))[0] for c in o[7]) * 1.34 * o[3] / 30
                     assert o[1] >= 0 and o[1] + wd <= W and o[2] <= H and len(o[7]) < 48 and ' ' not in o[7] and 'R' not in o[7] and 'M' not in o[7] and 'L' not in o[7] and o[6] == 0, (W, H, o, wd)
     check('%dx%d: every page and row draws inside the screen' % (W, H), True)
 words = lambda ops: ' '.join(o[7] for o in ops if o[0] == 't').lower()
-e = boot(xbe, BASE_INI); at(e, 2, 3); w = words(draw(e))
-check('Game page lists every setting', all(x in w for x in ('frame rate', 'anti-aliasing', 'render distance', 'ped density', 'traffic density', 'trails', 'deadzone fix', 'mod hub', 'restart game', '100%')), w)
+e = boot(xbe, BASE_INI); at(e, 1, 0); w = words(draw(e))
+check('Graphics page lists every setting', all(x in w for x in ('frame rate', 'anti-aliasing', 'rich lighting', 'colour boost', 'motion blur', 'mod hub', 'restart game')), w)
+e = boot(xbe, BASE_INI); at(e, 2, 0); w = words(draw(e))
+check('World page lists every setting', all(x in w for x in ('render distance', 'ped density', 'traffic density', '100%')), w)
 e = boot(xbe, BASE_INI); at(e, 0, 0); e.w8(FAIL_, 1); check('a failed save is reported', 'could not save' in words(draw(e)))
 print('ALL PASS', ok[0])

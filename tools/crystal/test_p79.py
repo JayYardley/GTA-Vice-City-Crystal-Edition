@@ -14,13 +14,13 @@ for size, base in (((1280, 720), 0x11), ((640, 480), 0x1021)):
     check('%s: default is off' % (size,), c.state()['aa'] == 0 and b'\r\nAntiAliasing=0\r\n' in bytes(e.fileb))
     e.w32(FRAME - 0x38, base); e.call(target(e, 0x5DA8EE), ebp=FRAME, stop=0x175208, max_ins=2 * 10**7)
     check('off: the stock display mode is left alone', mode(c) == base, hex(mode(c)))
-    c.open(); c.goto(2, 1); c.press(3)
+    c.open(); c.goto(1, 1); c.press(3)
     check('menu turns it on and writes the ini at once', c.state()['aa'] == 1 and b'\r\nAntiAliasing=1\r\n' in bytes(e.fileb))
     c.powercycle(); e = c.e
     check('still on after a restart', c.state()['aa'] == 1)
     e.w32(FRAME - 0x38, base); e.call(target(e, 0x5DA8EE), ebp=FRAME, stop=0x175208, max_ins=2 * 10**7)
     check('on: 2x multisample', mode(c) == 0x1021, hex(mode(c)))
-    c.open(); c.goto(2, 1); c.press(2); c.powercycle()
+    c.open(); c.goto(1, 1); c.press(2); c.powercycle()
     check('and off again', c.state()['aa'] == 0)
     # a hand edit is honoured
     c.s = None

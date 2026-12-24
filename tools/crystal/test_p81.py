@@ -144,10 +144,10 @@ from sim_restart import Console
 k = Console(open(xbe, 'rb').read(), 1280, 720, packs=()); k.boot(); e = k.e
 flag = lambda: k.e.r8(0x600F4F)
 check(flag() == 0 and b'\r\nShoulderCamera=0\r\n' in bytes(e.fileb), 'default is off and listed in the ini')
-k.open(); k.goto(1, 1); k.press(3)
+k.open(); k.goto(3, 1); k.press(3)
 check(flag() == 1 and b'\r\nShoulderCamera=1\r\n' in bytes(k.e.fileb), 'menu turns it on and writes the ini at once')
 k.powercycle(); check(flag() == 1, 'still on after a restart')
-k.open(); k.goto(1, 1); k.press(2); k.powercycle(); check(flag() == 0, 'and off again')
+k.open(); k.goto(3, 1); k.press(2); k.powercycle(); check(flag() == 0, 'and off again')
 k.ini = bytes(k.e.fileb).replace(b'\r\nShoulderCamera=0\r\n', b'\r\nShoulderCamera=1\r\n'); k.boot()
 check(flag() == 1, 'hand edit honoured')
 k.ini = bytes(k.e.fileb).replace(b'\r\nShoulderCamera=1\r\n', b'\r\nShoulderCamera=9\r\n'); k.boot()

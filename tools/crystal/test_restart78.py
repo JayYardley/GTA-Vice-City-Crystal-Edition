@@ -8,24 +8,34 @@ def check(n, c, d=''):
     if c: ok[0] += 1
     else: bad.append(n); print('FAIL  ' + n + ('  ' + str(d) if d != '' else ''))
 SET = {   # key: (tab, row, values left to right)
-    'resolution': (0, 1, [0, 1]), 'brightness': (0, 2, list(range(0, 257, 32))), 'radar': (0, 3, [0, 1, 2]), 'hud': (0, 4, [1, 0]),
-    'subtitles': (0, 5, [1, 0]), 'cutbars': (0, 6, [0, 1, 2]), 'camera': (1, 0, [0, 1]), 'shoulder': (1, 1, [0, 1]), 'speed': (1, 2, list(range(3, 28))),
-    'follow': (1, 3, list(range(1, 11))), 'fov': (1, 4, [70, 75, 80, 85, 90]), 'fps': (2, 0, [0, 1]), 'aa': (2, 1, [0, 1]), 'render': (2, 2, list(range(100, 181, 10))),
-    'ped': (2, 3, list(range(50, 201, 25))), 'traffic': (2, 4, [50, 75, 100, 125, 150]), 'trails': (2, 5, [1, 0]), 'deadzone': (2, 6, [1, 0])}
+    'resolution': (0, 1, [0, 1]), 'brightness': (0, 2, list(range(0, 257, 32))), 'radar': (0, 4, [0, 1, 2]), 'hud': (0, 3, [1, 0]),
+    'subtitles': (0, 5, [1, 0]), 'cutbars': (0, 6, [0, 1, 2]), 'camera': (3, 0, [0, 1]), 'shoulder': (3, 1, [0, 1]), 'speed': (3, 2, list(range(3, 28))),
+    'follow': (3, 3, list(range(1, 11))), 'fov': (3, 4, [70, 75, 80, 85, 90]), 'fps': (1, 0, [0, 1]), 'aa': (1, 1, [0, 1]), 'render': (2, 0, list(range(100, 181, 10))),
+    'ped': (2, 1, list(range(50, 201, 25))), 'traffic': (2, 2, [50, 75, 100, 125, 150]), 'trails': (None, None, [1, 0]), 'deadzone': (4, 0, [1, 0]),
+    'lighting': (1, 2, [1, 0]), 'colour': (1, 3, [1, 0]), 'blur': (1, 4, [1, 0]), 'raw0': (None, None, [1, 0]), 'raw1': (None, None, [1, 0]), 'raw2': (None, None, [1, 0])}
 INIKEY = dict(shoulder=(b'ShoulderCamera', 1), aa=(b'AntiAliasing', 1), fps=(b'Fps60', 1), camera=(b'ModernCamera', 1), speed=(b'CameraSpeed', 10), follow=(b'CameraFollow', 1), fov=(b'Fov', 1),
               render=(b'RenderDistance', 1), ped=(b'PedDensity', 1), traffic=(b'TrafficDensity', 1), trails=(b'Trails', 1), deadzone=(b'DeadzoneFix', 1),
-              hud=(b'Hud', 1), radar=(b'Radar', 1))
+              hud=(b'Hud', 1), radar=(b'Radar', 1),
+              raw0=(b'TrailsLighting', 1), raw1=(b'TrailsColour', 1), raw2=(b'TrailsBlur', 1))
 NOT_RELOADED = {}                        # P72: HUD and radar come back from CrystalHD.ini
 
 def setv(c, key, val):
-    tab, row, vals = SET[key]; c.goto(tab, row)
+    tab, row, vals = SET[key]
+    if key == 'trails':                       # the master switch: the game's own Trails toggle
+        if c.state()[key] != val: c.e.call(0x185542, max_ins=10**6, edx=0x5A4B68)
+        assert c.state()[key] == val; c.open(); return
+    c.goto(tab, row)
     for _ in range(40):
         cur = c.state()[key]
         if cur == val: return
         c.press(3 if vals.index(val) > vals.index(cur) else 2)
     raise AssertionError('could not set %s=%r (at %r)' % (key, val, c.state()[key]))
 def screens(c):
-    out = [[tuple(round(v, 2) if isinstance(v, float) else v for v in o) for o in c.draw(t, 0)] for t in range(3)]
+    def key(o):      # the last decimals of the drawn shapes depend on the FPU's precision setting: compare to 1/10 pixel
+        if o[0] == 'q': return ('q', tuple((round(x, 1), round(y, 1), col) for x, y, col in o[1]))
+        return tuple(round(v, 1) if isinstance(v, float) else v for v in o)
+    c.goto(4, 1); c.press(2); c.press(2)       # the Controls list selector is not a saved setting: show the same list
+    out = [[key(o) for o in c.draw(t, 0)] for t in range(5)]
     c.draw(0, 0)
     return out
 def restart(c, via='menu'):
@@ -40,7 +50,7 @@ def ini_matches(c, tag):
     m1 = int(re.search(rb'CutsceneBars=(\d)', f).group(1)); m2 = int(re.search(rb'Resolution=(\d)', f).group(1))
     check(tag + ': ini text equals what the game is using', not miss and m1 == st['cutbars'] and m2 == st['resolution'], (miss, m1, m2))
 def skeleton(f):                          # the file with every value blanked: comments, sections and layout must survive
-    f = re.sub(rb'(\r\n(?:AntiAliasing|ShoulderCamera|Fps60|ModernCamera|CameraSpeed|CameraFollow|Fov|RenderDistance|PedDensity|TrafficDensity|Trails|Hud|Radar|DeadzoneFix|CutsceneBars|Resolution)=)\d+', rb'\1#', f)
+    f = re.sub(rb'(\r\n(?:AntiAliasing|ShoulderCamera|Fps60|ModernCamera|CameraSpeed|CameraFollow|Fov|RenderDistance|PedDensity|TrafficDensity|Trails|TrailsLighting|TrailsColour|TrailsBlur|Hud|Radar|DeadzoneFix|CutsceneBars|Resolution)=)\d+', rb'\1#', f)
     return re.sub(rb'\r\nMod=[^\r\n]*\r\n.*?(?=\[Crystal\])', b'\r\nMod=#\r\n', f, count=1, flags=re.S)
 def cycle(c, tag, via='menu'):
     want = c.state(); before = screens(c); f = bytes(c.e.fileb)
@@ -63,10 +73,11 @@ def fresh(packs=('Rad Mod', 'Liberty City'), size=(1280, 720)):
 part = ARGS[1] if len(ARGS) > 1 else 'all'
 if part in ('all', 'each'):
     c = fresh(); first = bytes(c.e.fileb); base = c.state(); SK = skeleton(first)
-    check('first boot creates a full ini', len(first) == 9492 + len(__import__('controls_gen').template()[0]), len(first)); ini_matches(c, 'first boot')
+    check('first boot creates a full ini', len(first) == 9497 + len(__import__('controls_gen').template()[0]), len(first)); ini_matches(c, 'first boot')
     for k in range(3): cycle(c, 'untouched restart %d' % (k + 1))
     check('three restarts without changes: file byte-identical', bytes(c.e.fileb) == first)
     for key, (tab, row, vals) in SET.items():
+        if key.startswith('raw'): continue
         for v in vals + [base[key]]:
             setv(c, key, v); cycle(c, '%s=%s' % (key, v))
         check('%s: layout and comments intact' % key, skeleton(bytes(c.e.fileb)) == SK)
@@ -76,13 +87,14 @@ if part in ('all', 'random'):
     for seed in range(SEEDS):
         r = random.Random(seed); c = fresh(size=((1280, 720), (640, 480), (720, 576))[seed % 3]); SK = skeleton(bytes(c.e.fileb)); pack = 0
         for session in range(6):
-            keys = r.sample(list(SET), r.randint(1, len(SET)))
+            names = [k for k in SET if not k.startswith('raw')]
+            keys = r.sample(names, r.randint(1, len(names)))
             for key in keys:
                 setv(c, key, r.choice(SET[key][2])); changes += 1
             for _ in range(r.randint(0, 15)):              # button mashing: any menu input except restart / calibration
                 ev = r.choice((0, 1, 2, 3, 7, 8, 4))
                 t, s = c.e.r8(M.TAB), c.e.r8(M.SEL)
-                if ev == 4 and (t == 3 or s >= (7, 4, 6)[t] or (t, s) == (0, 0)): continue
+                if ev == 4 and (t == 4 or s >= (7, 5, 3, 5)[t] or (t, s) == (0, 0)): continue
                 c.press(ev)
             if r.random() < 0.5:                             # choose a mod pack in Mod Hub
                 pack = r.randrange(3); c.goto(0, 7); c.press(4)

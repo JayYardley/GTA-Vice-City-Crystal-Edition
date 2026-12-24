@@ -12,7 +12,7 @@
 
 **Crystal Edition** is a patched executable for *Grand Theft Auto: Vice City* on the original Xbox. It keeps the game you remember and improves how it looks, moves and controls. One `default.xbe`, your own game files.
 
-> **In development.** The current build is **P80**. It has been checked in emulation and has not yet been tried on a console.
+> **In development.** The current build is **P90**. It has been checked in emulation and has not yet been tried on a console.
 
 ---
 

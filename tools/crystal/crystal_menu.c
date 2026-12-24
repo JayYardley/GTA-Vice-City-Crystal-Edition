@@ -18,6 +18,8 @@
 #define HSEL  U8(0x600F4B)
 #define FAIL  U8(0x600F4C)      /* last save failed */
 #define PICKED U8(0x600F4D)     /* a pack was chosen: remind to restart */
+#define AFROM U8(0x600F57)      /* tab change: the tab left behind, +0x80 when going left (LT) */
+#define ATIME U32(0x600F5C)     /* ... and when, in ms; 0 = nothing to animate */
 #define OTSV  U8(0x600F4F)      /* shoulder camera (ots.c; controls.c keeps it in the ini) */
 #define AAV   U8(0x600F4E)      /* 720p anti-aliasing (controls.c keeps it in the ini) */
 
@@ -30,6 +32,8 @@
 #define PDB   U8(0x600F45)
 #define TDB   U8(0x600F46)
 #define SAVE_STATUS U32(0x5D4FF4)
+#include "trails.c"
+#include "display_page.c"
 
 typedef struct {
     void *ctx;
@@ -61,20 +65,22 @@ void ctl_cancel(void);
 int ctl_busy(void);
 int ctl_tick(int *r);
 
-#define NTABS 4
-#define T_CTL 3                 /* its rows are: which set, one per action, Reset to Default */
+#define NTABS 5
+#define CTL_EXTRA 3             /* Deadzone Fix, the list selector, Reset to Default */
+#define T_CTL 4                 /* its rows are: which set, one per action, Reset to Default */
 
 /* ------------------------------------------------------------------------------------------------ settings */
 enum { I_CAL, I_RES, I_BRT, I_RADAR, I_HUD, I_SUB, I_CUT, I_CAM, I_OTS, I_SPD, I_FOL, I_FOV,
-       I_FPS, I_AA, I_RD, I_PED, I_TRF, I_TRL, I_DZ, I_HUB, I_RST, I_END = 255 };
+       I_FPS, I_AA, I_RD, I_PED, I_TRF, I_TLT, I_TCO, I_TBL, I_DZ, I_HUB, I_RST, I_END = 255 };
 enum { K_ACT, K_RADIO, K_BAR, K_HUB };
 
-static const unsigned char TABS[3][9] = {
-    { I_CAL, I_RES, I_BRT, I_RADAR, I_HUD, I_SUB, I_CUT, I_END },
+static const unsigned char TABS[4][9] = {
+    { I_CAL, I_RES, I_BRT, I_HUD, I_RADAR, I_SUB, I_CUT, I_END },
+    { I_FPS, I_AA, I_TLT, I_TCO, I_TBL, I_END },
+    { I_RD, I_PED, I_TRF, I_END },
     { I_CAM, I_OTS, I_SPD, I_FOL, I_FOV, I_END },
-    { I_FPS, I_AA, I_RD, I_PED, I_TRF, I_TRL, I_DZ, I_END },
-};
-static const char *const TAB_NAME[NTABS] = { "Display", "Camera", "Game", "Controls" };
+};                                                  /* Deadzone Fix (I_DZ) heads the Controls tab */
+static const char *const TAB_NAME[NTABS] = { "Screen", "Graphics", "World", "Camera", "Controls" };
 static const char *const SET_NAME[3] = { "On Foot", "Vehicle", "Aircraft" };
 
 static const struct { const char *label, *help; unsigned char kind, n; const char *opt[3]; } ITEM[] = {
@@ -86,7 +92,7 @@ static const struct { const char *label, *help; unsigned char kind, n; const cha
     [I_SUB]   = { "Subtitles", "Subtitles: text for spoken lines.", K_RADIO, 2, { "On", "Off" } },
     [I_CUT]   = { "Cutscene Bars", "Cutscene Bars: black bars during cutscenes.", K_RADIO, 3, { "Original", "Adaptive", "Off" } },
     [I_CAM]   = { "Camera Mode", "Camera Mode: Modern lets the right stick orbit freely.", K_RADIO, 2, { "Vanilla", "Modern" } },
-    [I_OTS]   = { "Shoulder Camera", "Shoulder Camera: over the shoulder on the closest zoom (Modern).", K_RADIO, 2, { "Off", "On" } },
+    [I_OTS]   = { "Shoulder Camera", "Experimental: shoulder view and aiming on the closest zoom (Modern).", K_RADIO, 2, { "Off", "On" } },
     [I_SPD]   = { "Camera Speed", "Camera Speed: right stick turn speed in Modern mode.", K_BAR, 25, {0} },
     [I_FOL]   = { "Camera Follow", "Camera Follow: how tightly the camera follows you.", K_BAR, 10, {0} },
     [I_FOV]   = { "FOV", "FOV: how wide the view is in normal play.", K_BAR, 5, {0} },
@@ -95,7 +101,9 @@ static const struct { const char *label, *help; unsigned char kind, n; const cha
     [I_RD]    = { "Render Distance", "Render Distance: how far out objects draw.", K_BAR, 9, {0} },
     [I_PED]   = { "Ped Density", "Ped Density: how many people are on the streets.", K_BAR, 7, {0} },
     [I_TRF]   = { "Traffic Density", "Traffic Density: how many vehicles are on the roads.", K_BAR, 5, {0} },
-    [I_TRL]   = { "Trails", "Trails: the motion blur effect.", K_RADIO, 2, { "On", "Off" } },
+    [I_TLT]   = { "Rich Lighting", "Rich Lighting: the brighter Trails ambient light. Free to run.", K_RADIO, 2, { "On", "Off" } },
+    [I_TCO]   = { "Colour Boost", "Colour Boost: the Trails colours. Cheap with Motion Blur off.", K_RADIO, 2, { "On", "Off" } },
+    [I_TBL]   = { "Motion Blur", "Motion Blur: ghosting of past frames. Costs frame rate.", K_RADIO, 2, { "On", "Off" } },
     [I_DZ]    = { "Deadzone Fix", "Deadzone Fix: helps sticks that cannot reach full diagonal.", K_RADIO, 2, { "On", "Off" } },
     [I_HUB]   = { "Mod Hub", "Mod Hub: pick a mod pack, then restart the game.", K_HUB, 0, {0} },
     [I_RST]   = { "Restart Game", "Restart Game: applies the changes marked *.", K_ACT, 0, {0} },
@@ -109,6 +117,10 @@ static int item_at(int tab, int row)
 }
 
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+/* A Trails part shows On when the game's Trails flag is on and the part is not switched off.  The flag follows the
+ * parts (any one on = Trails on), so the game's Trails flag still turns the lot off and back. */
+static int trail_on(int k) { return U8(0x2C5258) && !(&NOLIGHT)[k]; }
 
 static int get(const unsigned *st, int id)
 {
@@ -129,7 +141,7 @@ static int get(const unsigned *st, int id)
     case I_RD:    return clampi(((int)RDB - 100) / 10, 0, 8);
     case I_PED:   return clampi(((int)PDB - 50) / 25, 0, 6);
     case I_TRF:   return clampi(((int)TDB - 50) / 25, 0, 4);
-    case I_TRL:   return U8(0x2C5258) ? 0 : 1;
+    case I_TLT: case I_TCO: case I_TBL: return trail_on(id - I_TLT) ? 0 : 1;
     case I_DZ:    return (FLG & 8) ? 0 : 1;
     }
     return 0;
@@ -149,6 +161,25 @@ static void flip(unsigned fn)           /* a toggle routine that saves by itself
     SAVE_STATUS = 1;
     call_fn(fn, 0, 0);
     if (!SAVE_STATUS) FAIL = 1;
+}
+
+static void set_trail(int k, int v)
+{
+    unsigned char flg = FLG, flag = U8(0x2C5258), copy = U8(0x5A4BF1), off[3], on[3];
+    int i, any;
+    for (i = 0; i < 3; i++) { off[i] = (&NOLIGHT)[i]; on[i] = (unsigned char)trail_on(i); }
+    on[k] = (unsigned char)v;
+    any = on[0] | on[1] | on[2];
+    if (any)                                        /* all off: keep the choice for when Trails comes back on */
+        for (i = 0; i < 3; i++) (&NOLIGHT)[i] = !on[i];
+    FLG = (unsigned char)((flg & ~0x10) | (any ? 0x10 : 0));
+    U8(0x2C5258) = U8(0x5A4BF1) = (unsigned char)any;
+    SAVE_STATUS = call_fn(SAVE_FN, 0, 0);
+    if (!SAVE_STATUS) {
+        FLG = flg; U8(0x2C5258) = flag; U8(0x5A4BF1) = copy;
+        for (i = 0; i < 3; i++) (&NOLIGHT)[i] = off[i];
+        FAIL = 1;
+    }
 }
 
 /* returns the value the input hook should return (5 = radar change requested) */
@@ -188,12 +219,7 @@ static int set(unsigned *st, int id, int v)
     case I_RD:    put(&RDB, 100 + 10 * v, 1); break;
     case I_PED:   put(&PDB, 50 + 25 * v, 1); break;
     case I_TRF:   put(&TDB, 50 + 25 * v, 1); break;
-    case I_TRL:
-        /* the small Crystal page can change the game's flag without touching ours: line them up before toggling */
-        FLG = (unsigned char)((FLG & ~0x10) | (U8(0x2C5258) ? 0x10 : 0));
-        flip(TOGT_FN);
-        if (FAIL) call_fn(TOGT_FN, 0, 0);                   /* that routine does not undo itself */
-        break;
+    case I_TLT: case I_TCO: case I_TBL: set_trail(id - I_TLT, !v); break;
     case I_DZ:    flip(TOG8_FN); break;
     }
     return 0;
@@ -251,7 +277,7 @@ static int pack_dir_exists(void)
 __attribute__((used)) int menu_input(unsigned *st, int ev)
 {
     int tab = TAB < NTABS ? TAB : 0;
-    int n = tab == T_CTL ? ctl_rows(ctl_set(-1)) + 2 : rows_in(tab) + 2;
+    int n = tab == T_CTL ? ctl_rows(ctl_set(-1)) + CTL_EXTRA : rows_in(tab) + 2;
     int sel = SEL < n ? SEL : 0;
     int id, v;
 
@@ -292,26 +318,28 @@ __attribute__((used)) int menu_input(unsigned *st, int ev)
     case 5: save_prefs(); call_fn(0x5E7CCB, 0, 0); return 4;
     case 7: case 8:
         TAB = (unsigned char)((tab + (ev == 7 ? 1 : NTABS - 1)) % NTABS);
+        AFROM = (unsigned char)(tab | (ev == 8 ? 0x80 : 0));
+        ATIME = ((unsigned (*)(void))0x19982D)() | 1u;
         SEL = 0; FAIL = 0; ctl_cancel();
         return 0;
     case 2: case 3: case 4: break;
     default: return 0;
     }
 
-    if (tab == T_CTL) {
+    if (tab == T_CTL && sel > 0) {                          /* row 0 is Deadzone Fix, an ordinary setting */
         int set_ = ctl_set(-1);
-        if (sel == 0) {
+        if (sel == 1) {
             FAIL = 0;
             ctl_set(ev == 4 ? (set_ + 1) % 3 : clampi(set_ + (ev == 3 ? 1 : -1), 0, 2));
         } else if (ev == 4) {
             FAIL = 0;
             if (sel == n - 1) { if (!ctl_reset()) FAIL = 1; }
-            else ctl_capture(ctl_row(set_, sel - 1));
+            else ctl_capture(ctl_row(set_, sel - 2));
         }
         return 0;
     }
 
-    id = item_at(tab, sel);
+    id = tab == T_CTL ? I_DZ : item_at(tab, sel);
     switch (ITEM[id].kind) {
     case K_ACT:
         if (ev != 4) return 0;
@@ -354,17 +382,37 @@ static const unsigned char ADV[95] = {
 #define WHITE 0xFFFFFFFFu
 #define DIM   0x60BCD0DCu
 #define HINT  0xFFA0AFBEu
-#define BG    0xFF10172Au
-#define HL    0xEB733D61u
-#define TABBG 0x16FFFFFFu
-#define RULE  0x6EF4A1D0u
 #define WARNEDGE 0xFFFFC83Cu
 #define WARNBG   0xFF7A1E28u
 
 typedef struct {
     Drawer *d;
     float W, H, L, R, px;
+    float dx;                       /* sideways offset and opacity (0..256) of what is being drawn: the slide-in */
+    unsigned a;
+    int since, way;                 /* ms since the tab changed, and which side the rows come from (+1 right) */
 } Ctx;
+
+static unsigned fade(const Ctx *c, unsigned col)
+{
+    return c->a >= 256u ? col : (col & 0x00FFFFFFu) | ((col >> 24) * c->a >> 8) << 24;
+}
+
+/* 0..256, quick at first and settling */
+static int ease(int t, int dur)
+{
+    int q = t <= 0 ? 256 : t >= dur ? 0 : 256 - t * 256 / dur;
+    return 256 - (q * q * q >> 16);
+}
+
+/* row i of a page slides and fades in, a moment after the one above it; rest() ends that */
+static void slide(Ctx *c, int i)
+{
+    int e = ease(c->since - i * 18, 170);
+    c->a = (unsigned)e;
+    c->dx = (float)(c->way * (256 - e)) * c->W * 0.22f / 256.0f;
+}
+static void rest(Ctx *c) { c->a = 256; c->dx = 0.0f; }
 
 /* R and M draw stray marks as capitals, and the capital L has a long foot (Jay prefers the lowercase shape) */
 static char fix(char c) { return c == 'R' ? 'r' : c == 'M' ? 'm' : c == 'L' ? 'l' : c; }
@@ -378,7 +426,8 @@ static float width(const char *s, float px)
 
 static void rect(Ctx *c, float x, float y, float w, float h, unsigned col)
 {
-    if (w > 0.4f && h > 0.4f) c->d->fill(c->d->ctx, x, y, x + w, y + h, col);
+    x += c->dx;
+    if (w > 0.4f && h > 0.4f) c->d->fill(c->d->ctx, x, y, x + w, y + h, fade(c, col));
 }
 
 /* y is the baseline.  align: 0 left, 1 right, 2 centre.  One call per word: the game squeezes long strings. */
@@ -393,7 +442,11 @@ static float text(Ctx *c, float x, float y, float px, unsigned col, const char *
         if (*s == ' ') { x += (float)adv(' ') * px / 30.0f; s++; continue; }
         while (*s && *s != ' ' && n < 47 && units + adv(*s) <= 240) { units += adv(*s); word[n++] = fix(*s++); }
         word[n] = 0;
-        c->d->text(c->d->ctx, x, yg, s_, s_, col, 0, word);
+        {   /* while sliding, a word is drawn only once all of it is on the screen */
+            float at = x + c->dx;
+            if (c->a >= 256u || (c->a > 8u && at >= 0.0f && at + (float)units * px / 30.0f <= c->W))
+                c->d->text(c->d->ctx, at, yg, s_, s_, fade(c, col), 0, word);
+        }
         x += (float)units * px / 30.0f;
     }
     return w;
@@ -405,22 +458,11 @@ static float fsqrt_(float v)
     __asm__("fsqrt" : "=t"(r) : "0"(v));
     return r;
 }
-static void disc(Ctx *c, float cx, float cy, float r, unsigned col)
+#include "menu_art.c"
+
+static void radio(Ctx *c, float x, float cy, int on)
 {
-    int n = (int)r, i;
-    float h;
-    if (n < 5) n = 5;
-    h = 2.0f * r / (float)n;
-    for (i = 0; i < n; i++) {
-        float dy = -r + h * ((float)i + 0.5f), hw = fsqrt_(r * r - dy * dy);
-        rect(c, cx - hw, cy - r + h * (float)i, 2.0f * hw, h + 0.5f, col);
-    }
-}
-static void radio(Ctx *c, float x, float cy, int on, int sel)
-{
-    float rr = c->px * 0.30f;
-    disc(c, x + rr, cy, rr, on ? PINK : DIM);
-    if (!on) disc(c, x + rr, cy, rr * 0.62f, sel ? HL : BG);
+    gem(c, x + c->px * 0.30f, cy, c->px * 0.34f, on);
 }
 
 static char *num(char *o, unsigned v)
@@ -463,19 +505,19 @@ static void row(Ctx *c, const unsigned *st, int id, float y, float h, int sel)
     char buf[48];
     int v, i;
 
-    if (sel) rect(c, L, y + 1.0f, R - L, h - 2.0f, HL);
+    if (sel) highlight(c, L, y + 1.0f, R, y + h - 1.0f);
     text(c, L + px * 0.5f, base, px, sel ? WHITE : TEXT, label, 0);
     switch (ITEM[id].kind) {
     case K_RADIO: {
         float x = cx, rr = px * 0.30f;
         v = get(st, id);
         if (id == I_RES && choices(id) == 1) {
-            radio(c, x, cy, 1, sel);
+            radio(c, x, cy, 1);
             text(c, x + 2.0f * rr + px * 0.25f, base, px * 0.86f, WHITE, ITEM[id].opt[1], 0);
             break;
         }
         for (i = 0; i < ITEM[id].n; i++) {
-            radio(c, x, cy, i == v, sel);
+            radio(c, x, cy, i == v);
             x += 2.0f * rr + px * 0.25f;
             x += text(c, x, base, px * 0.86f, i == v ? WHITE : HINT, ITEM[id].opt[i], 0) + px * 0.85f;
         }
@@ -487,7 +529,7 @@ static void row(Ctx *c, const unsigned *st, int id, float y, float h, int sel)
         v = get(st, id);
         if (total < 15) { gap = p * 0.18f; if (gap < 2.0f) gap = 2.0f; }
         for (i = 0; i < total; i++)
-            rect(c, cx + (float)i * p, cy - px * 0.28f, p - gap, px * 0.56f, i <= v ? PINK : DIM);
+            segment(c, cx + (float)i * p, cy - px * 0.28f, cx + (float)i * p + p - gap, cy + px * 0.28f, i <= v);
         value_text(id, v, buf);
         text(c, R - px * 0.5f, base, px * 0.86f, WHITE, buf, 1);
         break;
@@ -503,7 +545,7 @@ static void row(Ctx *c, const unsigned *st, int id, float y, float h, int sel)
 }
 
 /* the Controls page: which set, a scrolling list of actions with their buttons, and Reset to Default */
-static const char *controls(Ctx *c, int sel, float y0, float h, float bottom)
+static const char *controls(Ctx *c, const unsigned *st, int sel, float y0, float h, float bottom)
 {
     static const char *const HELP = "A: change, then press the new button within 3 seconds. Start cancels.";
     float px = c->px, L = c->L, R = c->R, cx = L + (R - L) * 0.55f, x, y, base;
@@ -513,17 +555,23 @@ static const char *controls(Ctx *c, int sel, float y0, float h, float bottom)
     left = ctl_tick(&crow);
     if (left < 0) FAIL = 1;
 
-    if (sel == 0) rect(c, L, y0 + 1.0f, R - L, h - 2.0f, HL);
+    slide(c, 0);
+    row(c, st, I_DZ, y0, h, sel == 0);
+    slide(c, 1);
+    y0 += h; sel--;                                 /* from here on: 0 = the list selector */
+
+    if (sel == 0) highlight(c, L, y0 + 1.0f, R, y0 + h - 1.0f);
     base = y0 + h * 0.5f + px * 0.33f;
     text(c, L + px * 0.5f, base, px, sel == 0 ? WHITE : TEXT, "Controls for", 0);
     x = L + (R - L) * 0.3f;
     for (i = 0; i < 3; i++) {
         float rr = px * 0.30f;
-        radio(c, x, y0 + h * 0.5f, i == set_, sel == 0);
+        radio(c, x, y0 + h * 0.5f, i == set_);
         x += 2.0f * rr + px * 0.25f;
         x += text(c, x, base, px * 0.86f, i == set_ ? WHITE : HINT, SET_NAME[i], 0) + px * 0.85f;
     }
-    rect(c, L, y0 + h + 1.0f, R - L, 2.0f, RULE);
+    rule(c, L, y0 + h + 1.0f, R);
+    rest(c);
 
     y = y0 + h + 4.0f;
     vis = (int)((bottom - h - 6.0f - y) / h);
@@ -533,9 +581,10 @@ static const char *controls(Ctx *c, int sel, float y0, float h, float bottom)
     for (i = 0; i < vis && first + i < n; i++) {
         int on = sel == first + i + 1;
         float ry = y + (float)i * h;
+        slide(c, 2 + i);
         r = ctl_row(set_, first + i);
         base = ry + h * 0.5f + px * 0.33f;
-        if (on) rect(c, L, ry + 1.0f, R - L - px * 0.4f, h - 2.0f, HL);
+        if (on) highlight(c, L, ry + 1.0f, R - px * 0.4f, ry + h - 1.0f);
         text(c, L + px * 0.5f, base, px, on ? WHITE : TEXT, ctl_label(r), 0);
         if (left > 0 && r == crow) {
             static const char ask[] = "Press a button...  ";
@@ -545,28 +594,39 @@ static const char *controls(Ctx *c, int sel, float y0, float h, float bottom)
             got = 1;
         } else text(c, cx, base, px, ctl_changed(r) ? PINK : on ? WHITE : HINT, ctl_value(r), 0);
     }
+    rest(c);
     if (n > vis) {
         float track = (float)vis * h;
         rect(c, R - px * 0.2f, y, px * 0.2f, track, DIM);
         rect(c, R - px * 0.2f, y + track * (float)first / (float)n, px * 0.2f, track * (float)vis / (float)n, PINK);
     }
     y = bottom - h;
-    rect(c, L, y - 4.0f, R - L, 2.0f, RULE);
-    if (sel == n + 1) rect(c, L, y + 1.0f, R - L, h - 2.0f, HL);
+    rule(c, L, y - 4.0f, R);
+    slide(c, 2 + vis);
+    if (sel == n + 1) highlight(c, L, y + 1.0f, R, y + h - 1.0f);
     text(c, L + px * 0.5f, y + h * 0.5f + px * 0.33f, px, sel == n + 1 ? WHITE : TEXT, "Reset to Default", 0);
+    rest(c);
 
     if (FAIL) return "Could not save that setting.";
     if (got) return "Press the button to use. Start cancels.";
+    if (sel < 0) return ITEM[I_DZ].help;
     if (sel == 0) return "Choose which controls to show. Changes apply straight away.";
     if (sel == n + 1) return "Reset to Default: puts every button back, in all three lists.";
     return ctl_note() ? ctl_note() : HELP;              /* say what else moved */
+}
+
+__attribute__((used)) void menu_opened(void)
+{
+    AFROM = 0;
+    ATIME = ((unsigned (*)(void))0x19982D)() | 1u;
+    ctl_cancel();
 }
 
 __attribute__((used)) int menu_draw(const unsigned *st, Drawer *d)
 {
     Ctx c;
     float W, H, mx, my, px, L, R, ty, th, tw, y0, h, bottom;
-    int tab, sel, i, n;
+    int tab, sel, i, n, from, glide;
     const char *help;
 
     if (!st || !d || !d->begin || !d->end || !d->fill || !d->text) return 0;
@@ -582,17 +642,32 @@ __attribute__((used)) int menu_draw(const unsigned *st, Drawer *d)
 
     tab = TAB < NTABS ? TAB : 0;
     n = tab == T_CTL ? ctl_rows(ctl_set(-1)) : rows_in(tab);
-    sel = SEL < n + 2 ? SEL : 0;
+    sel = SEL < n + (tab == T_CTL ? CTL_EXTRA : 2) ? SEL : 0;
 
-    text(&c, L, my + px * 1.15f, px * 1.45f, PINK, "Crystal Config", 0);
+    c.dx = 0.0f; c.a = 256;
+    c.way = AFROM & 0x80 ? -1 : 1;
+    {
+        /* (ATIME has its low bit set, so it can be 1 ms ahead of the clock: hence the + 1) */
+        unsigned gone = ATIME ? ((unsigned (*)(void))0x19982D)() - ATIME + 1u : 100000u;
+        c.since = gone > 10000u ? 10000 : (int)gone;
+        from = (AFROM & 7) < NTABS && ATIME ? AFROM & 7 : tab;
+        glide = ease(c.since, 300);
+    }
+    background(&c, from, tab, glide, c.since);
+    {
+        float k = H / 720.0f, base = my + px * 1.15f;
+        text(&c, L + 3.0f * k, base + 3.0f * k, px * 1.45f, 0xFF3A1234u, "Crystal Config", 0);
+        tw = text(&c, L, base, px * 1.45f, PINK, "Crystal Config", 0);
+        cluster(&c, L + tw + 16.0f * k, base - 38.0f * k, 50.0f * k);
+    }
     ty = my + px * 1.75f; th = px * 1.5f; tw = (R - L) / (float)NTABS;
     h = px * 1.47f; y0 = ty + th + px * 0.35f;
     bottom = H - my - px * 1.9f;
 
     if (HUB == 2) {
         float mid = (L + R) * 0.5f, y, bh = px * 4.3f;
-        rect(&c, L + 2.0f, ty, R - L - 4.0f, th, HL);
-        rect(&c, L + 2.0f, ty + th - 3.0f, R - L - 4.0f, 3.0f, PINK);
+        tab_face(&c, L + 2.0f, ty, R - 2.0f, ty + th, 1);
+        underline(&c, L + 2.0f, R - 2.0f, ty + th);
         text(&c, mid, ty + th * 0.5f + px * 0.33f, px, WHITE, "Mod Hub", 2);
         y = y0 + px * 0.9f;
         text(&c, mid, y, px, TEXT, "There is no modpacks folder yet. Create it?", 2);
@@ -606,8 +681,8 @@ __attribute__((used)) int menu_draw(const unsigned *st, Drawer *d)
         for (i = 0; i < 2; i++) {
             int s = i == (HSEL == 1);
             float ry = y + (float)i * h;
-            if (s) rect(&c, L, ry + 1.0f, R - L, h - 2.0f, HL);
-            radio(&c, L + px * 0.5f, ry + h * 0.5f, s, s);
+            if (s) highlight(&c, L, ry + 1.0f, R, ry + h - 1.0f);
+            radio(&c, L + px * 0.5f, ry + h * 0.5f, s);
             text(&c, L + px * 1.5f, ry + h * 0.5f + px * 0.33f, px, s ? WHITE : TEXT,
                  i ? "Yes, create it" : "No, go back", 0);
         }
@@ -616,8 +691,8 @@ __attribute__((used)) int menu_draw(const unsigned *st, Drawer *d)
         int count = pack_count() + 1, hs = HSEL < count ? HSEL : 0, saved = pack_saved();
         int vis = (int)((bottom - y0) / h), first;
         char name[48];
-        rect(&c, L + 2.0f, ty, R - L - 4.0f, th, HL);
-        rect(&c, L + 2.0f, ty + th - 3.0f, R - L - 4.0f, 3.0f, PINK);
+        tab_face(&c, L + 2.0f, ty, R - 2.0f, ty + th, 1);
+        underline(&c, L + 2.0f, R - 2.0f, ty + th);
         text(&c, (L + R) * 0.5f, ty + th * 0.5f + px * 0.33f, px, WHITE, "Mod Hub", 2);
         if (vis < 1) vis = 1;
         first = hs - vis / 2;
@@ -625,8 +700,8 @@ __attribute__((used)) int menu_draw(const unsigned *st, Drawer *d)
         for (i = 0; i < vis && first + i < count; i++) {
             int k = first + i, on = k == saved, s = k == hs;
             float y = y0 + (float)i * h;
-            if (s) rect(&c, L, y + 1.0f, R - L - px * 0.4f, h - 2.0f, HL);
-            radio(&c, L + px * 0.5f, y + h * 0.5f, on, s);
+            if (s) highlight(&c, L, y + 1.0f, R - px * 0.4f, y + h - 1.0f);
+            radio(&c, L + px * 0.5f, y + h * 0.5f, on);
             fit(name, pack_name(k), px, R - L - px * 3.0f);
             text(&c, L + px * 1.5f, y + h * 0.5f + px * 0.33f, px, s ? WHITE : TEXT, name, 0);
         }
@@ -643,20 +718,36 @@ __attribute__((used)) int menu_draw(const unsigned *st, Drawer *d)
     } else {
         for (i = 0; i < NTABS; i++) {
             float x = L + (float)i * tw;
-            if (i == tab) {
-                rect(&c, x + 2.0f, ty, tw - 4.0f, th, HL);
-                rect(&c, x + 2.0f, ty + th - 3.0f, tw - 4.0f, 3.0f, PINK);
-            } else rect(&c, x + 2.0f, ty, tw - 4.0f, th, TABBG);
+            tab_face(&c, x + 2.0f, ty, x + tw - 2.0f, ty + th, i == tab);
             text(&c, x + tw * 0.5f, ty + th * 0.5f + px * 0.33f, px, i == tab ? WHITE : HINT, TAB_NAME[i], 2);
+        }
+        {   /* the pink line travels to the new tab */
+            float x = L + tw * ((float)from + (float)((tab - from) * ease(c.since, 190)) / 256.0f);
+            underline(&c, x + 2.0f, x + tw - 2.0f, ty + th);
         }
         text(&c, L - 4.0f, ty + th * 0.5f + px * 0.3f, px * 0.7f, HINT, "LT", 1);
         text(&c, R + 4.0f, ty + th * 0.5f + px * 0.3f, px * 0.7f, HINT, "RT", 0);
-        if (tab == T_CTL) help = controls(&c, sel, y0, h, bottom);
+        if (tab == T_CTL) help = controls(&c, st, sel, y0, h, bottom);
         else {
-            for (i = 0; i < n; i++) row(&c, st, TABS[tab][i], y0 + (float)i * h, h, i == sel);
+            float py = bottom - 2.0f * h;
+            int vis = (int)((py - px * 0.3f - y0) / h), first;
+            if (vis < 1) vis = 1;
+            first = n > vis ? clampi((sel < n ? sel : n) - vis / 2, 0, n - vis) : 0;
+            if (n > vis) c.R = R - px * 0.4f;
+            for (i = 0; i < vis && first + i < n; i++) {
+                slide(&c, i);
+                row(&c, st, TABS[tab][first + i], y0 + (float)i * h, h, first + i == sel);
+            }
+            rest(&c);
+            c.R = R;
+            if (n > vis) {
+                float track = (float)vis * h;
+                rect(&c, R - px * 0.2f, y0, px * 0.2f, track, DIM);
+                rect(&c, R - px * 0.2f, y0 + track * (float)first / (float)n, px * 0.2f, track * (float)vis / (float)n, PINK);
+            }
         {
             float py = bottom - 2.0f * h;
-            rect(&c, L, py - px * 0.3f, R - L, 2.0f, RULE);
+            rule(&c, L, py - px * 0.3f, R);
             row(&c, st, I_HUB, py, h, sel == n);
             row(&c, st, I_RST, py + h, h, sel == n + 1);
         }
@@ -667,9 +758,9 @@ __attribute__((used)) int menu_draw(const unsigned *st, Drawer *d)
     }
 
     text(&c, L, H - my - px * 0.85f, px * 0.72f, TEXT, help, 0);
-    text(&c, L, H - my, px * 0.72f, HINT,
-         HUB ? "A select   B back" : tab == T_CTL ? "A select   B back   left/right change list   LT/RT page"
-             : "A select   B back   left/right change   LT/RT page    * restart needed", 0);
+    footer(&c, L, H - my, px * 0.72f,
+           HUB ? "\1 select  \2 back" : tab == T_CTL && sel ? "\1 select  \2 back  \3 change list  \4 page"
+               : "\1 select  \2 back  \3 change  \4 page   * restart needed");
     d->end(d->ctx);
     return 1;
 }
@@ -721,6 +812,6 @@ __asm__(
     ".globl menu_open_entry\n"
     "menu_open_entry:\n"
     "  movl $0,0x600F48\n  movw $0,0x600F4C\n"
-    "  pushal\n  call ctl_cancel\n  popal\n"
+    "  pushal\n  call menu_opened\n  popal\n"
     "  jmp G_OPEN\n"
 );

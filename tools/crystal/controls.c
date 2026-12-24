@@ -19,6 +19,7 @@
 #define INI_FROM 0x1F70
 #define INI_SPAN 16384
 #define AA      U8(0x600F4E)          /* 720p anti-aliasing, read by the start-up stub */
+#define TRL_OFF(k) U8(0x600F54 + (k))  /* Trails parts switched off (trails.c) */
 
 __attribute__((used)) unsigned char ctl_tab[ACTIONS];     /* 0 = the preset's button, else control + 1 */
 static unsigned char val[NROWS];                          /* the same per row */
@@ -88,6 +89,7 @@ __attribute__((used)) int ctl_write(void *h)
     }
     buf[AA_AT] = AA ? '1' : '0';
     buf[OTS_AT] = OTS_ON ? '1' : '0';
+    for (i = 0; i < 3; i++) buf[TRL_AT[i]] = TRL_OFF(i) ? '0' : '1';
     return ini_io(h, CTL_INI_AT, buf, TPL_LEN, 1);
 }
 
@@ -116,18 +118,21 @@ static void line(const char *s, const char *end, unsigned *seen)
     }
 }
 
-/* "Key=1" turns a flag on; anything else leaves it off */
-static void flag_line(const char *s, const char *end, const char *k, volatile unsigned char *flag)
+/* "Key=1" turns a flag on (or, with want = '0', "Key=0" sets an "is off" byte); anything else leaves it clear */
+static void flag_line(const char *s, const char *end, const char *k, volatile unsigned char *flag, char want)
 {
     while (*k && s < end && *s == *k) { k++; s++; }
     if (*k) return;
     while (s < end && *s == ' ') s++;
-    if (s < end && *s == '1' && (s + 1 >= end || s[1] == ' ' || s[1] == '\r' || s[1] == ';')) *flag = 1;
+    if (s < end && *s == want && (s + 1 >= end || s[1] == ' ' || s[1] == '\r' || s[1] == ';')) *flag = 1;
 }
 static void flag_lines(const char *s, const char *end)
 {
-    flag_line(s, end, "AntiAliasing=", (volatile unsigned char *)0x600F4E);
-    flag_line(s, end, "ShoulderCamera=", (volatile unsigned char *)0x600F4F);
+    flag_line(s, end, "AntiAliasing=", (volatile unsigned char *)0x600F4E, '1');
+    flag_line(s, end, "ShoulderCamera=", (volatile unsigned char *)0x600F4F, '1');
+    flag_line(s, end, "TrailsLighting=", &TRL_OFF(0), '0');
+    flag_line(s, end, "TrailsColour=", &TRL_OFF(1), '0');
+    flag_line(s, end, "TrailsBlur=", &TRL_OFF(2), '0');
 }
 
 __attribute__((used)) void ctl_load(void)
@@ -140,6 +145,7 @@ __attribute__((used)) void ctl_load(void)
     state = 0; swapped = 0;
     AA = 0;
     OTS_ON = 0;
+    for (r = 0; r < 3; r++) TRL_OFF(r) = 0;
     h = ini_open(0x80100000, 1, 1, 0x60);
     if (h) {
         while (at < INI_FROM + INI_SPAN) {

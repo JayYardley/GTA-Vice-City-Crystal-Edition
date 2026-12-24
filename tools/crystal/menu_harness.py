@@ -1,4 +1,5 @@
 import sys, struct
+import numpy as np
 from test_legacy import *
 from PIL import Image
 ATT = '/mnt/user-data/attachments/16e57ab0-780c-5f60-b864-254c914e2d55/'
@@ -22,18 +23,44 @@ def boot(xbe, ini=None, W=1280, H=720, **game):
 
 def cstr(e, a): return bytes(e.uc.mem_read(a, 80)).split(b'\0')[0].decode('latin1')
 
-def draw(e):
+QUADS, CTX = 0x5D44E0, STACK + 0x49000     # the popup's quad batch and a renderer context
+
+def draw(e, anim=False):
+    """run the menu through the game's real fill routine; returns rects ('r'), other quads ('q') and text ('t')"""
     FN, DR = KERN + 0x800, STACK + 0x48000
-    for k, v in enumerate((1, FN, FN + 1, FN + 2, FN + 3, FN + 4, FN + 5)): e.w32(DR + 4 * k, v)
+    for k, v in enumerate((CTX, FN, FN + 1, 0x5D65E5, FN + 3, FN + 4, FN + 5)): e.w32(DR + 4 * k, v)
+    for k in range(16): e.w32(CTX + 4 * k, 0)
+    H = e.r32(0x2C0908)
+    e.w32(CTX + 0x20, struct.unpack('<I', struct.pack('<f', H))[0])
+    if not anim: e.w32(0x600F5C, 0)         # a settled frame, unless the tab-change animation is wanted
     ops = []
     def arg(k): return e.r32(e.reg(UC_X86_REG_ESP) + 4 * k)
     def farg(k): return struct.unpack('<f', struct.pack('<I', arg(k)))[0]
+    def flush(e=e):
+        n = e.r32(CTX + 0xC)
+        assert n <= 12, n
+        for i in range(n):
+            raw = bytes(e.uc.mem_read(QUADS + i * 0x90, 0x90))
+            p = []
+            for j in range(4):
+                x, y = struct.unpack_from('<2f', raw, j * 0x24)
+                p.append((x, H - y, struct.unpack_from('<I', raw, j * 0x24 + 0x18)[0]))
+            tl, bl, tr, br = p
+            if (tl[0] == bl[0] and tr[0] == br[0] and tl[1] == tr[1] and bl[1] == br[1]
+                    and len({v[2] for v in p}) == 1 and tr[0] > tl[0] and bl[1] > tl[1]):
+                if tl[2] >> 24: ops.append(('r', tl[0], tl[1], br[0], br[1], tl[2]))
+            else:
+                ops.append(('q', p))
+        e.w32(CTX + 0xC, 0)
     def ready(e): e.uc.reg_write(UC_X86_REG_EAX, 1)
-    def nop(e): e.uc.reg_write(UC_X86_REG_EAX, 0)
-    def rect(e): ops.append(('r', farg(2), farg(3), farg(4), farg(5), arg(6)))
-    def text(e): ops.append(('t', farg(2), farg(3), farg(4), farg(5), arg(6), arg(7), cstr(e, arg(8))))
-    for k, f in enumerate((ready, nop, rect, text, nop, nop)): e.fn[FN + k] = f
-    eip = e.call(0x5D95ED, args=(ST, DR), max_ins=3000000)
+    def end(e): flush(); e.uc.reg_write(UC_X86_REG_EAX, 0)
+    def text(e):
+        flush()
+        ops.append(('t', farg(2), farg(3), farg(4), farg(5), arg(6), arg(7), cstr(e, arg(8))))
+    for k, f in ((0, ready), (1, end), (3, text), (4, end), (5, end)): e.fn[FN + k] = f
+    e.fn[0x5D6033] = lambda e: flush()                  # batch full
+    if 0x19982D not in e.fn: e.fake.setdefault(0x19982D, 600)      # milliseconds: the glint is part way across
+    eip = e.call(0x5D95ED, args=(ST, DR), max_ins=6000000)
     assert eip == KERN + 0x300, hex(eip)
     ret = e.reg(UC_X86_REG_EAX)
     assert ret == 1, ret
@@ -54,20 +81,45 @@ def render(ops, W, H):
     atlas, g = glyphs()
     img = Image.new('RGBA', (W, H), (16, 23, 38, 255))
     def col(c): return ((c >> 16) & 255, (c >> 8) & 255, c & 255, c >> 24)
+    px_ = None
+    def tri(px_, p):
+        (ax, ay, _), (bx, by, _), (cx, cy, _) = p
+        d = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
+        if d <= 1e-4: return                                  # wrong way round (or empty): the console may cull it
+        x0, x1 = max(int(min(ax, bx, cx)), 0), min(int(max(ax, bx, cx)) + 2, W)
+        y0, y1 = max(int(min(ay, by, cy)), 0), min(int(max(ay, by, cy)) + 2, H)
+        if x1 <= x0 or y1 <= y0: return
+        xs, ys = np.meshgrid(np.arange(x0, x1) + 0.5, np.arange(y0, y1) + 0.5)
+        l1 = ((by - cy) * (xs - cx) + (cx - bx) * (ys - cy)) / d
+        l2 = ((cy - ay) * (xs - cx) + (ax - cx) * (ys - cy)) / d
+        l3 = 1 - l1 - l2
+        m = (l1 >= 0) & (l2 >= 0) & (l3 >= 0)
+        if not m.any(): return
+        cs_ = np.array([[(v[2] >> 16) & 255, (v[2] >> 8) & 255, v[2] & 255, v[2] >> 24] for v in p], np.float32)
+        c = l1[..., None] * cs_[0] + l2[..., None] * cs_[1] + l3[..., None] * cs_[2]
+        al = c[..., 3:] / 255 * m[..., None]
+        reg = px_[y0:y1, x0:x1]
+        reg += (c[..., :3] - reg) * al
     for o in ops:
-        if o[0] == 'r':
-            x0, y0, x1, y1 = (round(v) for v in o[1:5])
-            if x1 > x0 and y1 > y0: img.alpha_composite(Image.new('RGBA', (x1 - x0, y1 - y0), col(o[5])), (x0, y0))
+        if o[0] in 'rq':
+            if px_ is None: px_ = np.array(img.convert('RGB'), np.float32)
+            if o[0] == 'r':
+                x0, y0, x1, y1, c = o[1:6]
+                q = [(x0, y0, c), (x0, y1, c), (x1, y0, c), (x1, y1, c)]
+            else: q = o[1]
+            tri(px_, (q[0], q[2], q[1])); tri(px_, (q[1], q[2], q[3]))
         else:
+            if px_ is not None: img = Image.fromarray(px_.clip(0, 255).astype(np.uint8)).convert('RGBA'); px_ = None
             _, x, y, sx, sy, argb, right, s = o
             px = 1.34 * sy; top = y - 1.165 * sy
             for ch in s:
                 if ord(ch) not in g: x += 10 * px / 30; continue
                 a, b, c, d = g[ord(ch)]
                 gl = atlas.crop((a, b, c, d)).resize((max(1, round((c - a) * px / 30)), max(1, round((d - b) * px / 30))), Image.LANCZOS)
-                lay = Image.new('RGBA', gl.size, col(argb)); lay.putalpha(gl.getchannel('A'))
+                lay = Image.new('RGBA', gl.size, col(argb)); lay.putalpha(gl.getchannel('A').point(lambda v, a=argb >> 24: v * a // 255))
                 img.alpha_composite(lay, (max(0, round(x)), max(0, round(top))))
                 x += (c - a) * px / 30
+    if px_ is not None: img = Image.fromarray(px_.clip(0, 255).astype(np.uint8))
     return img.convert('RGB')
 
 def default_ini(xbe, **kw):

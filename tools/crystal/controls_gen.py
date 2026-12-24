@@ -47,16 +47,23 @@ WIDTH = 7      # every value is padded to this, so the section never changes len
 def template():
     """the section with every row on Default, and where each row's value starts"""
     t = (b'; 720p anti-aliasing. 0 = off, 1 = on (smoother edges, lower frame rate).\r\n'
-         b'; Also set in Crystal Config > Game. 480p always has it.\r\n'
+         b'; Also set in Crystal Config > Graphics. 480p always has it.\r\n'
          b'AntiAliasing=')
     aa = len(t)
     t += (b'0\r\n'
-         b'; Over-the-shoulder view on the closest camera zoom (White button). 0 = off, 1 = on.\r\n'
+         b'; Experimental over-the-shoulder view and aiming on the closest zoom. 0 = off, 1 = on.\r\n'
          b'; Needs ModernCamera=1. Also set in Crystal Config > Camera.\r\n'
          b'ShoulderCamera=')
     ots = len(t)
-    t += (b'0\r\n'
-         b'[Controls]\r\n'
+    t += b'0\r\n'
+    trl = []
+    for text, key in ((b'Trails part: brighter ambient lighting. 1 = on, 0 = off (Graphics).', b'TrailsLighting='),
+                      (b'Trails part: colour boost. 1 = on, 0 = off.', b'TrailsColour='),
+                      (b'Trails part: motion blur and ghosting (costs frame rate). 1 = on, 0 = off.', b'TrailsBlur=')):
+        t += b'; ' + text + b'\r\n' + key
+        trl.append(len(t))
+        t += b'1\r\n'
+    t += (b'[Controls]\r\n'
          b'; Controller mapping, also set in Crystal Config > Controls.\r\n'
          b"; Default = the game's own button. Or: A B X Y Black White LT RT\r\n"
          b'; Up Down Left Right (D-pad), LS RS (stick clicks) or Back.\r\n')
@@ -66,13 +73,13 @@ def template():
         t += ('; %s: %s.\r\n%s=' % (head[s], label.lower(), key)).encode()
         where.append(len(t))
         t += b'Default\r\n'
-    return t, where, aa, ots
+    return t, where, aa, ots, trl
 
 
 def header():
-    t, where, aa, ots = template()
+    t, where, aa, ots, trl = template()
     c = lambda s: '"%s"' % s.replace('\\', '\\\\').replace('"', '\\"').replace('\r', '\\r').replace('\n', '\\n')
-    out = ['/* made by controls_gen.py - do not edit */', '#define AA_AT %d' % aa, '#define OTS_AT %d' % ots, '#define NROWS %d' % len(ROWS), '#define TPL_LEN %d' % len(t),
+    out = ['/* made by controls_gen.py - do not edit */', '#define AA_AT %d' % aa, '#define OTS_AT %d' % ots, 'static const unsigned short TRL_AT[3] = { %d, %d, %d };' % tuple(trl), '#define NROWS %d' % len(ROWS), '#define TPL_LEN %d' % len(t),
            'static const char TPL[] = %s;' % c(t.decode()),
            'static const struct { unsigned char set, group, n, act[2]; unsigned short at; const char *key, *label; } ROW[NROWS] = {']
     for (s, key, label, grp, acts), at in zip(ROWS, where):

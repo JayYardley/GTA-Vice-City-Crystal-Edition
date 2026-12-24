@@ -7,6 +7,7 @@
 #define RwRasterUnlock  ((void *(*)(void *))0x1D4970)
 #define FONT1_TEXTURE   (*(u8 **volatile *)0x518670)   /* the font1 sprite: texture, whose first field is the raster */
 #define RASTER_EXT      (*(volatile int *)0x5AB470)
+#define SCREEN_W        (*(volatile int *)0x2C0904)
 #define SCREEN_H        (*(volatile int *)0x2C0908)
 
 /* what the stubs leave on the stack */
@@ -17,11 +18,19 @@ static int sprites;                              /* 0 not tried, 1 ok, -1 failed
 static float cross_rect[4];
 unsigned char __attribute__((used)) help_flag;
 
+/* separate from the rest: the shoulder view's crosshair is new, so it is drawn even with a mod pack's hud.txd */
+static int cross_ready(void)
+{
+    static int made;
+    if (!made) made = make(&cross, cross_art, CROSS_W, CROSS_H) ? 1 : -1;
+    return made == 1;
+}
+
 static int hud_ready(void)
 {
     if (!ours()) return 0;
     if (!sprites)
-        sprites = make(&rim, rim_art, RIM_W, RIM_H) && make(&cross, cross_art, CROSS_W, CROSS_H)
+        sprites = make(&rim, rim_art, RIM_W, RIM_H) && cross_ready()
                && make(&arrow, arrow_art, ARROW_W, ARROW_H) && make(&helpbox, helpbox_art, HELPBOX_W, HELPBOX_H) ? 1 : -1;
     return sprites == 1;
 }
@@ -130,6 +139,29 @@ void __attribute__((used)) cross_prep(struct frame *f)
     for (i = 0; i < 4; i++) cross_rect[i] = i & 1 ? my : mx;       /* the game's own quad shrinks to nothing */
     f->eax = (u32)cross_rect;
     f->arg[0] = (u32)&cross.tex;
+}
+
+/* over-the-shoulder view (ots.c): the game draws no sight in the follow camera, so it is drawn here, mid-screen */
+void __attribute__((used)) ots_cross(struct frame *f)
+{
+    int n;
+    float x, y, size, u1, u2, v2;
+    (void)f;
+    if (*(volatile u8 *)0x600F58 != 2 || !cross_ready()) return;
+    if (SCREEN_H >= 700) { n = 72; u1 = 0.0f; u2 = 72.0f / 128.0f; v2 = 72.0f / 128.0f; }
+    else                 { n = 48; u1 = 76.0f / 128.0f; u2 = 124.0f / 128.0f; v2 = 48.0f / 128.0f; }
+    size = (float)n;
+    x = (float)((SCREEN_W - n) / 2) - 0.5f;
+    y = (float)((SCREEN_H - n) / 2) - 0.5f;
+    RwRenderStateSet(6, 0);
+    RwRenderStateSet(8, 0);
+    RwRenderStateSet(12, 1);
+    RwRenderStateSet(9, 2);
+    RwRenderStateSet(1, (int)cross.raster);
+    quad(x, y, x + size, y + size, u1, 0.0f, u2, v2, 0xE0FFFFFFu);
+    RwRenderStateSet(1, 0);
+    RwRenderStateSet(6, 1);
+    RwRenderStateSet(8, 1);
 }
 
 void __attribute__((used)) arrow_prep(struct frame *f)
@@ -445,6 +477,11 @@ __asm__(
     "  call game_help_print\n"
     "  addl $8, %esp\n"
     "  movb $0, help_flag\n"
+    "  ret\n"
+    ".globl hud_draw_stub\n"         /* replaces: call 0x118232 (CHud::Draw) */
+    "hud_draw_stub:\n"
+    "  call game_hud_draw\n"
+    CALLC(ots_cross)
     "  ret\n"
     ".globl hud_bars_stub\n"          /* replaces: call 0x5E3803 (rect on the stack, returns "draw bars") */
     "hud_bars_stub:\n"

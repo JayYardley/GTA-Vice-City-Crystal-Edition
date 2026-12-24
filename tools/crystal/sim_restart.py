@@ -106,6 +106,7 @@ class Console:
         # sound / language / brightness hardware
         e.bright = []; e.found = []
         for a in (0x2D525, 0x1818BF, 0x181A91, 0x2EB6B, 0x1922E2, 0x1937FD): e.fn[a] = lambda e: ret(0)
+        e.fn[0x19982D] = lambda e: ret(600)        # the millisecond clock (read when the menu opens)
         e.fn[0x183A0D] = lambda e: e.bright.append(e.reg(UC_X86_REG_ECX))
         e.fn[0x2E5AC] = std(4, lambda: 0)
         # mod pack folders on D:
@@ -175,7 +176,7 @@ class Console:
         return M.draw(e)
 
     def goto(s, tab, row):
-        for _ in range(3):
+        for _ in range(4):
             if s.e.r8(M.TAB) != tab: s.press(7)
         for _ in range(12):
             if s.e.r8(M.SEL) != row: s.press(1)
@@ -184,7 +185,8 @@ class Console:
     def state(s):
         e = s.e
         return dict(aa=e.r8(0x600F4E), shoulder=e.r8(0x600F4F), fps=e.r8(0x600F40) >> 1 & 1, camera=e.r8(0x600F40) >> 2 & 1, deadzone=e.r8(0x600F40) >> 3 & 1,
-                    trails=e.r8(0x2C5258), speed=e.r8(0x600F41), fov=e.r8(0x600F42), follow=e.r8(0x600F43),
+                    trails=e.r8(0x2C5258), lighting=e.r8(0x2C5258) & (e.r8(0x600F54) ^ 1), colour=e.r8(0x2C5258) & (e.r8(0x600F55) ^ 1), blur=e.r8(0x2C5258) & (e.r8(0x600F56) ^ 1),
+                    raw0=e.r8(0x600F54) ^ 1, raw1=e.r8(0x600F55) ^ 1, raw2=e.r8(0x600F56) ^ 1, speed=e.r8(0x600F41), fov=e.r8(0x600F42), follow=e.r8(0x600F43),
                     render=e.r8(0x600F44), ped=e.r8(0x600F45), traffic=e.r8(0x600F46),
                     brightness=e.r32(0x5A4BE0), subtitles=e.r8(0x5A4BDC), hud=e.r8(0x440E7A), radar=e.r32(0x440E7C),
                     cutbars=e.r8(0x5D4C7F), resolution=e.r8(0x5D4017), pack=e.r32(0x5ED00C))
