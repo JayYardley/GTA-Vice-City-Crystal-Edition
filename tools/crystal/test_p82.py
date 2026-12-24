@@ -120,7 +120,8 @@ untouched('nothing held: he faces where the game put him')
 c.pad(6, 255); c.heading(math.pi); c.camhook(); check(faces() and abs(heading()[0] - heading()[1]) < 1e-6, 'aim held: turns to the view', heading())
 c.pad(1, -127); c.heading(math.pi); c.camhook(); check(faces(), 'aim held, moving: still faces the view'); c.pad(6, 0); c.pad(1, 0)
 c.pad(17, 255); c.heading(math.pi); c.camhook(); check(faces(), 'firing on the spot: turns to the view')
-c.pad(1, -127); untouched('firing on the move: movement is left to the game'); c.pad(1, 0); c.pad(17, 0)
+c.pad(1, -127); c.heading(math.pi); c.camhook(); check(faces(), 'gun fired on the move: still faces the view (P91: strafes)'); c.pad(1, 0); c.pad(17, 0)
+c.weapon(0); c.pad(17, 255); c.pad(1, -127); untouched('fists on the move: movement is left to the game'); c.pad(1, 0); c.pad(17, 0); c.weapon(17)
 # ---- shots.  A wall 20 m ahead (+y); the crosshair is where the screen centre meets it
 def hit(tr):
     a, b = tr[0], tr[1]; best = 1.0

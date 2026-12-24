@@ -80,7 +80,7 @@ class Emu:
                 uc.mem_write(self.reg(UC_X86_REG_EDX), self.ini[off:off + ln].ljust(ln, b'\0'))
             uc.reg_write(UC_X86_REG_EAX, 1); self._ret(); return
 
-    def call(self, addr, eax=0, ecx=0, edx=0, args=(), ebp=None, stop=None, max_ins=200000, ebx=0, esi=0, edi=0):
+    def call(self, addr, eax=0, ecx=0, edx=0, args=(), ebp=None, stop=None, max_ins=600000, ebx=0, esi=0, edi=0):
         uc = self.uc
         sp = STACK + 0x80000
         for a in reversed(args):

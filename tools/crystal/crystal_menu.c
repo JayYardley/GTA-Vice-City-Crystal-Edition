@@ -71,13 +71,13 @@ int ctl_tick(int *r);
 
 /* ------------------------------------------------------------------------------------------------ settings */
 enum { I_CAL, I_RES, I_BRT, I_RADAR, I_HUD, I_SUB, I_CUT, I_CAM, I_OTS, I_SPD, I_FOL, I_FOV,
-       I_FPS, I_AA, I_RD, I_PED, I_TRF, I_TLT, I_TCO, I_TBL, I_DZ, I_HUB, I_RST, I_END = 255 };
+       I_FPS, I_AA, I_RD, I_PED, I_TRF, I_TLT, I_TCO, I_TBL, I_DZ, I_HUB, I_RST, I_CHEAT, I_END = 255 };
 enum { K_ACT, K_RADIO, K_BAR, K_HUB };
 
 static const unsigned char TABS[4][9] = {
     { I_CAL, I_RES, I_BRT, I_HUD, I_RADAR, I_SUB, I_CUT, I_END },
     { I_FPS, I_AA, I_TLT, I_TCO, I_TBL, I_END },
-    { I_RD, I_PED, I_TRF, I_END },
+    { I_RD, I_PED, I_TRF, I_CHEAT, I_END },
     { I_CAM, I_OTS, I_SPD, I_FOL, I_FOV, I_END },
 };                                                  /* Deadzone Fix (I_DZ) heads the Controls tab */
 static const char *const TAB_NAME[NTABS] = { "Screen", "Graphics", "World", "Camera", "Controls" };
@@ -87,10 +87,10 @@ static const struct { const char *label, *help; unsigned char kind, n; const cha
     [I_CAL]   = { "Screen Calibration", "Screen Calibration: line up the HUD with your TV.", K_ACT, 0, {0} },
     [I_RES]   = { "Resolution *", "Resolution: video mode used from the next start.", K_RADIO, 2, { "Auto 720p", "Auto SD" } },
     [I_BRT]   = { "Brightness", "Brightness: how light or dark the picture is.", K_BAR, 9, {0} },
-    [I_RADAR] = { "Radar", "Radar: what the minimap shows.", K_RADIO, 3, { "Map+Blips", "Blips", "Off" } },
-    [I_HUD]   = { "HUD", "HUD: health, money, weapon and radar display.", K_RADIO, 2, { "On", "Off" } },
-    [I_SUB]   = { "Subtitles", "Subtitles: text for spoken lines.", K_RADIO, 2, { "On", "Off" } },
-    [I_CUT]   = { "Cutscene Bars", "Cutscene Bars: black bars during cutscenes.", K_RADIO, 3, { "Original", "Adaptive", "Off" } },
+    [I_RADAR] = { "Radar", "Radar: what the minimap shows.", K_RADIO, 3, { "Off", "Blips", "Map+Blips" } },
+    [I_HUD]   = { "HUD", "HUD: health, money, weapon and radar display.", K_RADIO, 2, { "Off", "On" } },
+    [I_SUB]   = { "Subtitles", "Subtitles: text for spoken lines.", K_RADIO, 2, { "Off", "On" } },
+    [I_CUT]   = { "Cutscene Bars", "Cutscene Bars: black bars during cutscenes.", K_RADIO, 3, { "Off", "Original", "Adaptive" } },
     [I_CAM]   = { "Camera Mode", "Camera Mode: Modern lets the right stick orbit freely.", K_RADIO, 2, { "Vanilla", "Modern" } },
     [I_OTS]   = { "Shoulder Camera", "Experimental: shoulder view and aiming on the closest zoom (Modern).", K_RADIO, 2, { "Off", "On" } },
     [I_SPD]   = { "Camera Speed", "Camera Speed: right stick turn speed in Modern mode.", K_BAR, 25, {0} },
@@ -101,10 +101,11 @@ static const struct { const char *label, *help; unsigned char kind, n; const cha
     [I_RD]    = { "Render Distance", "Render Distance: how far out objects draw.", K_BAR, 9, {0} },
     [I_PED]   = { "Ped Density", "Ped Density: how many people are on the streets.", K_BAR, 7, {0} },
     [I_TRF]   = { "Traffic Density", "Traffic Density: how many vehicles are on the roads.", K_BAR, 5, {0} },
-    [I_TLT]   = { "Rich Lighting", "Rich Lighting: the brighter Trails ambient light. Free to run.", K_RADIO, 2, { "On", "Off" } },
-    [I_TCO]   = { "Colour Boost", "Colour Boost: the Trails colours. Cheap with Motion Blur off.", K_RADIO, 2, { "On", "Off" } },
-    [I_TBL]   = { "Motion Blur", "Motion Blur: ghosting of past frames. Costs frame rate.", K_RADIO, 2, { "On", "Off" } },
-    [I_DZ]    = { "Deadzone Fix", "Deadzone Fix: helps sticks that cannot reach full diagonal.", K_RADIO, 2, { "On", "Off" } },
+    [I_TLT]   = { "Rich Lighting", "Rich Lighting: the brighter Trails ambient light. Free to run.", K_RADIO, 2, { "Off", "On" } },
+    [I_TCO]   = { "Colour Boost", "Colour Boost: the Trails colours. Cheap with Motion Blur off.", K_RADIO, 2, { "Off", "On" } },
+    [I_TBL]   = { "Motion Blur", "Motion Blur: ghosting of past frames. Costs frame rate.", K_RADIO, 2, { "Off", "On" } },
+    [I_DZ]    = { "Deadzone Fix", "Deadzone Fix: helps sticks that cannot reach full diagonal.", K_RADIO, 2, { "Off", "On" } },
+    [I_CHEAT] = { "Cheat Menu", "Cheat Menu: click both sticks in game. Place it in Screen Calibration (Y).", K_RADIO, 2, { "Off", "On" } },
     [I_HUB]   = { "Mod Hub", "Mod Hub: pick a mod pack, then restart the game.", K_HUB, 0, {0} },
     [I_RST]   = { "Restart Game", "Restart Game: applies the changes marked *.", K_ACT, 0, {0} },
 };
@@ -127,10 +128,10 @@ static int get(const unsigned *st, int id)
     switch (id) {
     case I_RES:   return (U8(0x5D401F) & 2) && !U8(0x5D4017) ? 0 : 1;
     case I_BRT:   return clampi((int)(U32(0x5A4BE0) >> 5), 0, 8);
-    case I_RADAR: return st[0x10 / 4] ? (int)st[0x14 / 4] : -1;
-    case I_HUD:   return U8(0x440E7A) ? 0 : 1;
-    case I_SUB:   return U8(0x5A4BDC) ? 0 : 1;
-    case I_CUT:   return clampi(U8(0x5D4C7F), 0, 2);
+    case I_RADAR: return st[0x10 / 4] ? 2 - (int)st[0x14 / 4] : -1;     /* shown Off first: the game's order backwards */
+    case I_HUD:   return U8(0x440E7A) ? 1 : 0;
+    case I_SUB:   return U8(0x5A4BDC) ? 1 : 0;
+    case I_CUT:   return (clampi(U8(0x5D4C7F), 0, 2) + 1) % 3;       /* stored 0 original, 1 adaptive, 2 off */
     case I_CAM:   return (FLG >> 2) & 1;
     case I_OTS:   return OTSV ? 1 : 0;
     case I_SPD:   return clampi((int)SPD - 3, 0, 24);
@@ -141,8 +142,9 @@ static int get(const unsigned *st, int id)
     case I_RD:    return clampi(((int)RDB - 100) / 10, 0, 8);
     case I_PED:   return clampi(((int)PDB - 50) / 25, 0, 6);
     case I_TRF:   return clampi(((int)TDB - 50) / 25, 0, 4);
-    case I_TLT: case I_TCO: case I_TBL: return trail_on(id - I_TLT) ? 0 : 1;
-    case I_DZ:    return (FLG & 8) ? 0 : 1;
+    case I_TLT: case I_TCO: case I_TBL: return trail_on(id - I_TLT);
+    case I_DZ:    return (FLG & 8) ? 1 : 0;
+    case I_CHEAT: return U8(0x609FF0) ? 1 : 0;
     }
     return 0;
 }
@@ -192,7 +194,7 @@ static int set(unsigned *st, int id, int v)
         break;
     case I_BRT:   set_brightness((unsigned)v << 5); break;
     case I_RADAR:
-        st[0x18 / 4] = (unsigned)v; st[0x08 / 4] = 1;
+        st[0x18 / 4] = (unsigned)(2 - v); st[0x08 / 4] = 1;
         /* the game's apply step (0x5D8ABC) only finishes the request while the old popup's cursor is on its radar row;
          * left anywhere else the request stays pending and the popup ignores every button */
         st[0x04 / 4] = 1;
@@ -204,13 +206,14 @@ static int set(unsigned *st, int id, int v)
     case I_SUB:   call_fn(TOGS_FN, 0, 0); break;
     case I_CUT: {
         unsigned char old = U8(0x5D4C7F);
-        U8(0x5D4C7F) = (unsigned char)v;
+        U8(0x5D4C7F) = (unsigned char)((v + 2) % 3);
         SAVE_STATUS = call_fn(0x5E1426, 2, 0);
         if (!SAVE_STATUS) { U8(0x5D4C7F) = old; FAIL = 1; }
         break;
     }
     case I_CAM:   flip(TOG4_FN); break;
     case I_OTS:   put(&OTSV, v, 0); break;
+    case I_CHEAT: put((volatile unsigned char *)0x609FF0, v, 0); break;
     case I_SPD:   put(&SPD, v + 3, 0); break;
     case I_FOL:   put(&FOL, v + 1, 0); break;
     case I_FOV:   put(&FOVV, 70 + 5 * v, 0); break;
@@ -219,7 +222,7 @@ static int set(unsigned *st, int id, int v)
     case I_RD:    put(&RDB, 100 + 10 * v, 1); break;
     case I_PED:   put(&PDB, 50 + 25 * v, 1); break;
     case I_TRF:   put(&TDB, 50 + 25 * v, 1); break;
-    case I_TLT: case I_TCO: case I_TBL: set_trail(id - I_TLT, !v); break;
+    case I_TLT: case I_TCO: case I_TBL: set_trail(id - I_TLT, v); break;
     case I_DZ:    flip(TOG8_FN); break;
     }
     return 0;
@@ -416,12 +419,14 @@ static void rest(Ctx *c) { c->a = 256; c->dx = 0.0f; }
 
 /* R and M draw stray marks as capitals, and the capital L has a long foot (Jay prefers the lowercase shape) */
 static char fix(char c) { return c == 'R' ? 'r' : c == 'M' ? 'm' : c == 'L' ? 'l' : c; }
-static int adv(char c) { c = fix(c); return (c >= ' ' && c <= '~') ? ADV[c - ' '] : 10; }
+/* extra space after every glyph, in 1/30 of the text size: the font's own advances leave the letters touching */
+#define TRACK 2
+static int adv(char c) { c = fix(c); return ((c >= ' ' && c <= '~') ? ADV[c - ' '] : 10) + TRACK; }
 static float width(const char *s, float px)
 {
     int w = 0;
     while (*s) w += adv(*s++);
-    return (float)w * px / 30.0f;
+    return (float)(w ? w - TRACK : 0) * px / 30.0f;
 }
 
 static void rect(Ctx *c, float x, float y, float w, float h, unsigned col)
@@ -430,24 +435,23 @@ static void rect(Ctx *c, float x, float y, float w, float h, unsigned col)
     if (w > 0.4f && h > 0.4f) c->d->fill(c->d->ctx, x, y, x + w, y + h, fade(c, col));
 }
 
-/* y is the baseline.  align: 0 left, 1 right, 2 centre.  One call per word: the game squeezes long strings. */
+/* y is the baseline.  align: 0 left, 1 right, 2 centre.  One call per glyph, so the spacing is ours. */
 static float text(Ctx *c, float x, float y, float px, unsigned col, const char *s, int align)
 {
     float w = width(s, px), s_ = px / 1.34f, yg = y + 0.12f * px;
-    char word[48];
+    char one[2];
+    one[1] = 0;
     if (align == 1) x -= w;
     else if (align == 2) x -= w * 0.5f;
-    while (*s) {
-        int n = 0, units = 0;
-        if (*s == ' ') { x += (float)adv(' ') * px / 30.0f; s++; continue; }
-        while (*s && *s != ' ' && n < 47 && units + adv(*s) <= 240) { units += adv(*s); word[n++] = fix(*s++); }
-        word[n] = 0;
-        {   /* while sliding, a word is drawn only once all of it is on the screen */
+    for (; *s; s++) {
+        float step = (float)adv(*s) * px / 30.0f;
+        if (*s != ' ') {   /* while sliding, a glyph is drawn only once all of it is on the screen */
             float at = x + c->dx;
-            if (c->a >= 256u || (c->a > 8u && at >= 0.0f && at + (float)units * px / 30.0f <= c->W))
-                c->d->text(c->d->ctx, at, yg, s_, s_, fade(c, col), 0, word);
+            one[0] = fix(*s);
+            if (c->a >= 256u || (c->a > 8u && at >= 0.0f && at + step <= c->W))
+                c->d->text(c->d->ctx, at, yg, s_, s_, fade(c, col), 0, one);
         }
-        x += (float)units * px / 30.0f;
+        x += step;
     }
     return w;
 }
@@ -459,6 +463,25 @@ static float fsqrt_(float v)
     return r;
 }
 #include "menu_art.c"
+
+/* the Display page's A button (display_page.c), as round and green as the ones along the bottom of the menu */
+__attribute__((used)) int dsp_icon(const unsigned *st, Drawer *d)
+{
+    Ctx c;
+    union { unsigned u; float f; } x, y;
+    float r;
+    if (!d || !d->begin || !d->end || !d->fill || !d->text) return 0;
+    c.d = d; c.W = (float)U32(0x2C090C); c.H = (float)U32(0x2C0908);
+    c.dx = 0.0f; c.a = 256;
+    if (!d->begin(d->ctx)) return 0;
+    x.u = st[1]; y.u = st[2];
+    r = c.H * 0.025f;
+    button(&c, x.f + r * 0.12f, y.f + r * 0.14f, r * 1.06f, INK, INK);
+    button(&c, x.f, y.f, r, RGBA(122, 224, 88, 255), RGBA(72, 140, 52, 255));
+    text(&c, x.f, y.f + r * 0.42f, r * 1.875f, WHITE, "A", 2);
+    d->end(d->ctx);
+    return 1;
+}
 
 static void radio(Ctx *c, float x, float cy, int on)
 {
@@ -789,6 +812,8 @@ __asm__(
     /* replaces the jump at 0x5D95ED (popup draw entry) */
     ".globl menu_draw_entry\n"
     "menu_draw_entry:\n"
+    "  mov 4(%esp),%eax\n  test %eax,%eax\n  je 0f\n  cmpl $0x41427574,(%eax)\n  je dsp_icon\n"
+    "0:\n"
     "  cmpl $6,0x5D4FFC\n  je 1f\n"
     "  mov 4(%esp),%eax\n  test %eax,%eax\n  je 1f\n  cmpl $1,(%eax)\n  jne 1f\n"
     "  jmp menu_draw\n"

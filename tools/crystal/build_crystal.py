@@ -21,7 +21,7 @@ FLG, SPDB, SBUF, TENTH = 0x600F40, 0x600F41, 0x600F10, 0x5ECF50
 FOVB, FOLB = 0x600F42, 0x600F43   # field of view in degrees; camera follow 1..10
 RDB, PDB = 0x600F44, 0x600F45     # render distance 100..180 percent; pedestrian density 50..200 percent
 TDB = 0x600F46                    # traffic density 50..150 percent
-MENU_VA = 0x628000                # the full-screen Crystal Config menu (crystal_menu.c), at the top of .crx
+MENU_VA = 0x627800                # the full-screen Crystal Config menu (crystal_menu.c), at the top of .crx
 INI_OFS = 0x1FAA         # Crystal options are appended to CrystalHD.ini after the stock sections (stock size 0x1F70)
 TAIL_LO, TAIL_HI = 0x601000, 0x606000
 
@@ -33,8 +33,9 @@ def asm(code, addr):
 
 NEW_VA, NEW_SZ = 0x601000, 0x2D000
 RAM_STREAM, RAM_CARS = 48 << 20, 18     # streaming budget and car models kept loaded when there is more than 64MB
-CTL_VA = 0x621000          # controller mapping (controls.c), above the radar in .crx
+CTL_VA = 0x620E00          # controller mapping (controls.c), above the radar in .crx
 DEF_VA = 0x624800          # first-run CrystalHD.ini image, at the top of .crx
+CHEAT_VA, CHEAT_END = 0x606000, 0x609F00   # the cheat menu (cheats.c); its settings sit at 0x609FF0
 RADAR_VA = 0x60A000      # crystal radar code and art (radar.c, radar_atlas.h), in the upper part of .crx
 
 
@@ -71,10 +72,10 @@ def add_section(d, name=b'.crx\0', size=NEW_SZ, flags=7):   # writable: the rada
 
 MENU_EXTERN = dict(G_SOUND=0x2E5AC, G_BRIGHT=0x183A0D, G_DRAW_STOCK=0x5DCCEA, G_CAL_BEGIN=0x5D8046, G_CAL_ENTER=0x5DAA0F,
                    G_IN_NONE=0x5D86D6, G_IN_RET=0x5D8A1F, G_PAD_RT=0x5D7EB4, G_PAD_NEXT=0x5D7EBC, G_PAD_DONE=0x5D7E8F, G_OPEN=0x5D8A72,
-                   G_TEXT=0x1A75A0)
+                   G_TEXT=0x1A75A0, G_FILL=0x5D65E5)
 
 
-def compile_menu(defs):
+def compile_menu(defs, extern=()):
     """crystal_menu.c -> flat binary linked at MENU_VA (needs gcc and binutils). Returns (bytes, {symbol: address})."""
     import os, subprocess, tempfile
     src = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'crystal_menu.c')
@@ -91,7 +92,7 @@ def compile_menu(defs):
             if line.startswith(('.data', '.bss')):
                 assert int(line.split()[1]) == 0, 'the menu must have no writable data: ' + line
         subprocess.check_call(['ld', '-m', 'elf_i386', '-T', ld, '--build-id=none', '-e', 'menu_draw_entry']
-                              + ['--defsym=%s=0x%X' % kv for kv in MENU_EXTERN.items()]
+                              + ['--defsym=%s=0x%X' % kv for kv in dict(MENU_EXTERN, **dict(extern)).items()]
                               + ['--defsym=%s=0x%X' % (n, CTL_VA + 5 * i) for i, n in enumerate(CTL_ENTRIES)] + [o, '-o', elf])
         subprocess.check_call(['objcopy', '-O', 'binary', '-j', '.m', elf, out])
         sym = {f[2]: int(f[0], 16) for f in (l.split() for l in subprocess.check_output(['nm', elf], text=True).splitlines()) if len(f) == 3}
@@ -122,6 +123,25 @@ def compile_controls(defs):
         return open(out, 'rb').read(), sym
 
 
+def compile_cheats(defs):
+    """cheats.c -> flat binary linked at CHEAT_VA (variables included). Returns (bytes, {symbol: address})."""
+    import os, subprocess, tempfile
+    src = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'cheats.c')
+    with tempfile.TemporaryDirectory() as t:
+        o, elf, out, ld = (os.path.join(t, n) for n in ('c.o', 'c.elf', 'c.bin', 'c.ld'))
+        subprocess.check_call(['gcc', '-m32', '-Os', '-ffreestanding', '-fno-pic', '-fno-pie', '-fno-stack-protector', '-fno-builtin',
+                               '-fno-asynchronous-unwind-tables', '-fno-tree-loop-distribute-patterns', '-fcf-protection=none',
+                               '-march=pentium3', '-mfpmath=387', '-mno-sse', '-mno-mmx', '-mpreferred-stack-boundary=2',
+                               '-fno-math-errno', '-Wall', '-Werror'] + ['-D%s=0x%X' % kv for kv in defs.items()]
+                              + ['-c', src, '-o', o])
+        open(ld, 'w').write('SECTIONS { . = 0x%X; .m : { *(.entry) *(.text*) *(.rodata*) *(.data*) *(.bss*) *(COMMON) BYTE(0) } '
+                            '/DISCARD/ : { *(.note*) *(.comment) *(.eh_frame) } }\n' % CHEAT_VA)
+        subprocess.check_call(['ld', '-m', 'elf_i386', '-T', ld, '--build-id=none', '-e', '0x%X' % CHEAT_VA, o, '-o', elf])
+        subprocess.check_call(['objcopy', '-O', 'binary', '-j', '.m', elf, out])
+        sym = {f[2]: int(f[0], 16) for f in (l.split() for l in subprocess.check_output(['nm', elf], text=True).splitlines()) if len(f) == 3}
+        return open(out, 'rb').read(), sym
+
+
 def compile_radar(res2):
     """radar.c -> flat binary linked at RADAR_VA (its variables included). Returns (bytes, {symbol: address})."""
     import os, subprocess, tempfile
@@ -138,7 +158,7 @@ def compile_radar(res2):
                                '--defsym=game_set_sprite=0x1259C0', '--defsym=game_radar_sprite=0xA1AC2',
                                '--defsym=game_load_sprite=0x124FAF', '--defsym=game_icon_xlu=0x5ECDA0', '--defsym=game_icon_rect=0x5ECDD0',
                                '--defsym=game_sight=0x5DC92B', '--defsym=game_hud_draw=0x118232', '--defsym=game_arrow=0xA19B2', '--defsym=game_help_print=0x5DC7AE',
-                               '--defsym=game_draw_rect=0x1259D5', o, '-o', elf])
+                               '--defsym=game_draw_rect=0x1259D5', '--defsym=game_cal_text=0x5DBC31', '--defsym=game_cal_mark=0x5E3A2D', o, '-o', elf])
         subprocess.check_call(['objcopy', '-O', 'binary', '-j', '.m', elf, out])
         sym = {f[2]: int(f[0], 16) for f in (l.split() for l in subprocess.check_output(['nm', elf], text=True).splitlines()) if len(f) == 3}
         return open(out, 'rb').read(), sym
@@ -2000,12 +2020,18 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
     place(CTL_VA, ctl, 'controller mapping')
     assert [csym['ctl_entry']] == [CTL_VA]
     tpatch(0x178909, bytes.fromhex('8b0496c9c3'), jmp(0x178909, csym['ctl_lookup']), 'button lookup')
+    tpatch(0x1307E4, asm('call 0x67066', 0x1307E4), asm('call 0x%X' % csym['save_stub'], 0x1307E4), 'load: saves from the other version')
     tpatch(0x81721, asm('call 0x81B51', 0x81721), asm('call 0x%X' % csym['ots_stub'], 0x81721), 'shoulder camera')
     # shoulder view: its own right-stick aim in place of the orbit, and the player's shots sent to the crosshair
     tpatch(0x72F4A, asm('jmp 0x%X' % ORB, 0x72F4A), asm('jmp 0x%X' % csym['ots_cam_stub'], 0x72F4A), 'shoulder aim')
     for va, what in ((0x16C0CD, 'shoulder shots'), (0x16E856, 'shoulder shotgun')):
         tpatch(va, asm('call 0xAAB4D', va), asm('call 0x%X' % csym['ots_shot_stub'], va), what)
     tpatch(0xC14B7, asm('call 0xECA22', 0xC14B7), asm('call 0x%X' % csym['ots_arm_stub'], 0xC14B7), 'shoulder arm')
+    for va, stock, stub, what in ((0xEECD7, 0xF108B, 'ots_group_stub', 'shoulder strafe animations'),
+                                  (0xC1CB8, 0x71612, 'ots_move_stub', 'shoulder strafe movement'),
+                                  (0x16FA26, 0x169D3C, 'ots_flame_stub', 'shoulder flamethrower')):
+        tpatch(va, asm('call 0x%X' % stock, va), asm('call 0x%X' % csym[stub], va), what)
+    tpatch(0x16963D, bytes.fromhex('8b75f48b06'), asm('call 0x%X' % csym['ots_throw_stub'], 0x16963D), 'shoulder throw')
     # ---- 128MB ----
     flags, = struct.unpack_from('<I', d, 0x124)
     assert flags == 7, flags                              # mount + format utility drive, "limit to 64MB"
@@ -2015,9 +2041,22 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
     build.ctl_sym = csym
     print('controls: %d bytes at 0x%X' % (len(ctl), CTL_VA))
 
+    # ---- in-game cheat menu (cheats.c) ----
+    cheats, chsym = compile_cheats(dict(CTL_PAD=csym['ctl_pad'], SAVE_FN=A_['SAVE']))
+    assert CHEAT_VA + len(cheats) <= CHEAT_END, len(cheats)
+    place(CHEAT_VA, cheats, 'cheat menu')
+    patch_pad = asm('call 0x%X' % csym['ctl_pad'], 0x93B96)
+    tpatch(0x93B96, patch_pad, asm('call 0x%X' % chsym['cheat_pad_entry'], 0x93B96), 'cheat menu input')
+    tpatch(0x8F85E, asm('call 0x113705', 0x8F85E), asm('call 0x%X' % chsym['cheat_draw_entry'], 0x8F85E), 'cheat menu draw')
+    patch(0x5DBD2F, asm('call 0x5E5B7E', 0x5DBD2F), asm('call 0x%X' % chsym['cheat_cal_input'], 0x5DBD2F), 'cheat menu placing')
+    build.cheat_sym = chsym
+    print('cheats: %d bytes at 0x%X' % (len(cheats), CHEAT_VA))
+    import json
+    json.dump(dict(chsym, SAVE_FN=A_['SAVE'], FOLDERS=7), open('cheat_sym.json', 'w'))
+
     # ---- full-screen tabbed Crystal Config menu (crystal_menu.c): replaces the old popup's drawing and input ----
     menu, sym = compile_menu(dict(SAVE_FN=A_['SAVE'], APPLY_FN=A_['APPLY'], TOGT_FN=A_['TOGT'], TOGS_FN=A_['TOGS'],
-                                  TOGH_FN=A_['TOGH'], TOG2_FN=A_['TOG2'], TOG4_FN=A_['TOG4'], TOG8_FN=A_['TOG8'], MKDIR_FN=0x5E030A))
+                                  TOGH_FN=A_['TOGH'], TOG2_FN=A_['TOG2'], TOG4_FN=A_['TOG4'], TOG8_FN=A_['TOG8'], MKDIR_FN=0x5E030A), dict(G_DRAW_STOCK=chsym['cheat_popup_entry']))
     assert not any(d[off(MENU_VA):off(MENU_VA) + len(menu)]) and MENU_VA + len(menu) <= NEW_VA + NEW_SZ
     place(MENU_VA, menu, 'crystal menu')
     patch(0x5D95ED, jmp(0x5D95ED, 0x5DCCEA), jmp(0x5D95ED, sym['menu_draw_entry']), 'menu draw')
@@ -2036,6 +2075,7 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
     # ---- the game's Display page leads to Crystal Config and nowhere else (display_page.c) ----
     patch(0x5D50A2, jmp(0x5D50A2, 0x1A75A0), jmp(0x5D50A2, sym['dsp_text_entry']), 'display page text')
     patch(0x5D5033, asm('call 0x1AF920', 0x5D5033), asm('call 0x%X' % sym['dsp_draw'], 0x5D5033), 'display page draw')
+    patch(0x5D69A9, asm('call 0x5D65E5', 0x5D69A9), asm('call 0x%X' % sym['popup_fill'], 0x5D69A9), 'display page: no backdrop for the A button')
     patch(0x5D512B, asm('call 0x5D5CAA', 0x5D512B), asm('call 0x%X' % sym['dsp_pad'], 0x5D512B), 'display page buttons')
     # the row that opens Crystal Config is now the top one (menu keyframe 40; it was the fifth, 44), and the fourth
     # row (43) no longer switches the HUD
@@ -2076,6 +2116,11 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
     # calibration screen: the sample weapon gets the real frame in place of four hand-drawn box lines the HUD never had
     patch(0x5E49D8, bytes.fromhex('68f7c261ff536800000040'),
           asm('call 0x%X' % rsym['hud_cal_rim_stub'], 0x5E49D8) + jmp(0x5E49DD, 0x5E4A86) + b'\x90', 'calibration weapon frame')
+    # calibration screen: the mission title sample is drawn like a real title, and the real title follows its handle
+    # (it used to move with the "Mission Passed" handle, and the sample with a different message)
+    for va, old, stub in ((0x5E4F5C, 0x5DBC31, 'hud_cal_title_stub'), (0x5E4712, 0x5E3A2D, 'hud_cal_mark_stub')):
+        patch(va, asm('call 0x%X' % old, va), asm('call 0x%X' % rsym[stub], va), 'calibration mission title')
+    tpatch(0x11CFBC, asm('call 0x5DBB5C', 0x11CFBC), asm('call 0x5DBB6A', 0x11CFBC), 'mission title handle')
     build.radar_sym = rsym
     print('radar: %d bytes at 0x%X' % (len(radar), RADAR_VA))
 

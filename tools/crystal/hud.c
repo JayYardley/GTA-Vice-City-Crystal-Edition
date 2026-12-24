@@ -435,6 +435,93 @@ void __attribute__((used)) sub_rect(struct frame *f)
     r[3] -= 2.0f;
 }
 
+/* ---------------------------------------------------------------- calibration screen: the mission title sample
+   Drawn as the game draws a mission title (CHud, big message 1): the cursive font, gold, a 2 px black shadow, right
+   aligned, with the same position, size and calibration offsets as the real thing (the title follows this handle). */
+#define S16(a)      (*(volatile short *)(a))
+#define GAME_W      (*(volatile int *)0x2C090C)
+#define TITLE_FONT  0x51866C                                /* the cursive font's sprite (font2) */
+#define TITLE_WIDTH ((const short *)0x2C48D8)               /* its proportional widths, from ' ' */
+struct glyph { float x, y, w, h; u32 colour, ch; };
+unsigned char __attribute__((used)) title_drawn;
+
+/* the title's anchor: right edge and top of the text. off_x / off_y: the handle's offset as the screen holds it */
+static void title_anchor(const struct frame *f, float *x, float *y)
+{
+    float w = (float)GAME_W, h = (float)SCREEN_H;          /* the numbers the title code itself uses */
+    float ox = *(float *)(f->ebp - 0x164), oy = *(float *)(f->ebp - 0x160);
+    *x = w - w * (BYTE(0x3D0050) ? 90.0f : 60.0f) / 640.0f + (ox + F32(0x5D4D48)) * w / 640.0f;
+    *y = h - h * 125.0f / 480.0f + (oy + F32(0x5D4D54)) * h / 480.0f;
+}
+
+static int glyphs(u32 ctx, struct glyph *g, int n)
+{
+    u32 a = ctx, c = (u32)g, d = TITLE_FONT;
+    __asm__ volatile("pushl %3\n movl $0x5E0C01, %%ebx\n call *%%ebx\n addl $4, %%esp"
+                     : "+a"(a), "+c"(c), "+d"(d) : "g"(n)
+                     : "ebx", "memory", "cc", "st", "st(1)", "st(2)", "st(3)", "st(4)", "st(5)", "st(6)", "st(7)");
+    return a != 0;
+}
+
+void __attribute__((used)) cal_title(struct frame *f)      /* arguments of the call it replaces: x, y, size, 1, text, ... */
+{
+    const char *s = (const char *)f->arg[4];
+    u32 ctx = f->arg[5], set = WORD32(0x5D408C);
+    float h = (float)SCREEN_H, w = (float)GAME_W, x, y, sx, sy, squeeze, width = 0;
+    struct glyph g[10];
+    int pass, i, n;
+    title_drawn = 0;
+    squeeze = F32(0x5D4438) != 0.0f ? F32(0x5D4438) : F32(0x52A8EC);
+    if (!(squeeze > 0.1f)) squeeze = 1.0f;
+    sx = h / 480.0f * (WORD32(0x2C07DC) ? 1.5f : 1.6f) / squeeze;
+    sy = h / 480.0f * 1.7f / (BYTE(0x3D0050) ? w * 0.5625f / h : 1.0f);
+    if (set <= 7) {                                         /* the handle's size setting */
+        const u8 *rec = (const u8 *)(WORD32(0x5D4FF0) ? 0x5D4C78 : WORD32(0x5DA980 + 4 * set));
+        int k = rec[6] >> 4;
+        if (k) { float m = F32(0x5DA940 + 4 * k); sx *= m; sy *= m; }
+    }
+    title_anchor(f, &x, &y);
+    for (i = 0; s[i]; i++) width += (float)TITLE_WIDTH[s[i] - ' '] * sx;
+    x -= width;
+    for (pass = 0; pass < 2; pass++) {
+        float at = x + (pass ? 0.0f : 2.0f), top = y + (pass ? 0.0f : 2.0f);
+        for (i = 0, n = 0; s[i]; i++) {
+            if (s[i] != ' ') {
+                g[n].x = at; g[n].y = top; g[n].w = 32.0f * sx; g[n].h = 20.0f * sy;
+                g[n].colour = pass ? 0xFFDCAC02u : 0xFF000000u;       /* a r g b: the game's title gold */
+                g[n].ch = (u32)(s[i] - ' ');
+                n++;
+            }
+            at += (float)TITLE_WIDTH[s[i] - ' '] * sx;
+            if (n == 10 || (!s[i + 1] && n)) {
+                if (!glyphs(ctx, g, n)) return;
+                n = 0;
+            }
+        }
+    }
+    title_drawn = 1;
+}
+
+/* the handle's marker (call to 0x5E3A2D: context, id, x, y) sits on the same anchor */
+void __attribute__((used)) cal_title_mark(struct frame *f)
+{
+    title_anchor(f, (float *)&f->arg[2], (float *)&f->arg[3]);
+}
+
+__asm__(
+    ".text\n"
+    ".globl hud_cal_title_stub\n"     /* replaces: call 0x5DBC31 (the sample in the screen's own block letters) */
+    "hud_cal_title_stub:\n"
+    CALLC(cal_title)
+    "  cmpb $0, title_drawn\n"
+    "  je game_cal_text\n"             /* font not ready: the old sample */
+    "  ret\n"
+    ".globl hud_cal_mark_stub\n"
+    "hud_cal_mark_stub:\n"
+    CALLC(cal_title_mark)
+    "  jmp game_cal_mark\n"
+);
+
 __asm__(
     ".text\n"
     ".globl hud_font_stub\n"          /* replaces: call 0x124FAF (sprite, name, mask; callee pops) */

@@ -12,7 +12,7 @@ SET = {   # key: (tab, row, values left to right)
     'subtitles': (0, 5, [1, 0]), 'cutbars': (0, 6, [0, 1, 2]), 'camera': (3, 0, [0, 1]), 'shoulder': (3, 1, [0, 1]), 'speed': (3, 2, list(range(3, 28))),
     'follow': (3, 3, list(range(1, 11))), 'fov': (3, 4, [70, 75, 80, 85, 90]), 'fps': (1, 0, [0, 1]), 'aa': (1, 1, [0, 1]), 'render': (2, 0, list(range(100, 181, 10))),
     'ped': (2, 1, list(range(50, 201, 25))), 'traffic': (2, 2, [50, 75, 100, 125, 150]), 'trails': (None, None, [1, 0]), 'deadzone': (4, 0, [1, 0]),
-    'lighting': (1, 2, [1, 0]), 'colour': (1, 3, [1, 0]), 'blur': (1, 4, [1, 0]), 'raw0': (None, None, [1, 0]), 'raw1': (None, None, [1, 0]), 'raw2': (None, None, [1, 0])}
+    'lighting': (1, 2, [0, 1]), 'colour': (1, 3, [0, 1]), 'blur': (1, 4, [0, 1]), 'raw0': (None, None, [1, 0]), 'raw1': (None, None, [1, 0]), 'raw2': (None, None, [1, 0])}
 INIKEY = dict(shoulder=(b'ShoulderCamera', 1), aa=(b'AntiAliasing', 1), fps=(b'Fps60', 1), camera=(b'ModernCamera', 1), speed=(b'CameraSpeed', 10), follow=(b'CameraFollow', 1), fov=(b'Fov', 1),
               render=(b'RenderDistance', 1), ped=(b'PedDensity', 1), traffic=(b'TrafficDensity', 1), trails=(b'Trails', 1), deadzone=(b'DeadzoneFix', 1),
               hud=(b'Hud', 1), radar=(b'Radar', 1),

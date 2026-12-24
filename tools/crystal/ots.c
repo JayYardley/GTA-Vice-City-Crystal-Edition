@@ -3,6 +3,9 @@
  * Active on foot, on the closest White zoom, with the modern camera:
  *   ots_cam    in place of the modern orbit: the right stick aims the view, nothing swings it behind Tommy;
  *              Tommy turns with it while aiming or firing.
+ *   ots_group  picks the game's own strafe and backpedal animations while a ranged weapon is up.
+ *   ots_move   lets the game's strafe movement run for this view (it only did for first-person weapons).
+ *   ots_flame, ots_throw   flame and thrown weapons follow the view up and down.
  *   ots_apply  moves the finished camera to the shoulder and keeps it out of walls (CCamera::Process, 0x81721).
  *              Aiming a gun also pulls in and slows the stick (ots_apply does the distance).
  *   ots_arm    tilts the arm the game aims to the view's pitch.
@@ -31,10 +34,14 @@
 #define OTS_AIM_BACK 0.70f     /* how much closer the view comes while aiming */
 #define OTS_AIM_FOV  50.0f     /* and how far the lens narrows, degrees */
 #define OTS_AIM_SLOW 0.45f     /* and how much slower the stick turns */
+#define OTS_SQUEEZE 1.0f       /* nearer than this, the view rises ... */
+#define OTS_OVER    0.55f      /* ... by up to this much per metre, to look over his head instead of into it */
+#define PED_ATTACK  16
 
 static float ots_blend, ots_back = OTS_BACK, ots_side = OTS_SIDE;
 static float ots_yaw, ots_pitch, ots_zoom;
 static unsigned char *ots_armed;         /* ped whose gun arm we asked the game to aim */
+static unsigned char ots_strafe;         /* he is facing where the view looks, whichever way the stick goes */
 
 /* CWorld::ProcessLineOfSight.  For the camera (shot = 0): buildings, vehicles, objects and dummies, passing
  * see-through and camera-ignored surfaces.  For a shot (shot = 1): the game's own bullet flags, peds included.
@@ -120,6 +127,16 @@ static float ots_axis(unsigned fn)
 
 static int ots_pad(int c) { return PADNEW[c]; }
 
+/* the left stick as the game reads it for walking (fn = 0x94078 across, 0x940A0 up and down) */
+static float ots_walk(unsigned fn)
+{
+    unsigned r;
+    __asm__ volatile("pushl %%ebx\n pushl %%esi\n pushl %%edi\n movl $0x441058,%%edi\n call *%1\n"
+                     " popl %%edi\n popl %%esi\n popl %%ebx"
+                     : "=a"(r), "+r"(fn) : : "ecx", "edx", "memory", "cc");
+    return (float)(short)r;
+}
+
 /* CPed::SetAimFlag(heading): the game raises the gun arm that way, as PC mouse aim does */
 static void ots_arm_on(unsigned char *ped, float h)
 {
@@ -151,9 +168,9 @@ __attribute__((used)) int ots_cam(unsigned char *c, const float *pivot)
     unsigned char *ped = ots_ped(c), *tgt;
     float *src = (float *)(c + 0x174), *front = (float *)(c + 0x168);
     float ts = F32A(0x373954), spd, sy, cy, sp, cp, h, k;
-    int i, aim, fire, type, gun;
+    int i, aim, fire, type, kind, gun, ranged, facing;
 
-    if (!ped || F32A(0x43F530) != 1.0f) { OTS_VIEW = 0; ots_zoom = 0.0f; ots_arm_off(); return 0; }
+    if (!ped || F32A(0x43F530) != 1.0f) { OTS_VIEW = 0; ots_strafe = 0; ots_zoom = 0.0f; ots_arm_off(); return 0; }
     if (!OTS_VIEW) {                                 /* just switched to this view: keep looking the way we were */
         ots_yaw = ots_atan2(pivot[1] - src[1], pivot[0] - src[0]);
         ots_pitch = 0.0f;
@@ -163,7 +180,9 @@ __attribute__((used)) int ots_cam(unsigned char *c, const float *pivot)
     tgt = *(unsigned char *volatile *)(ped + 0x508);
     /* what is in his hands decides the crosshair: eWeaponFire 1 = bullets; not the two scoped rifles */
     type = *(volatile int *)(ped + 0x408 + 0x18 * *(volatile signed char *)(ped + 0x504));
-    gun = type >= 0 && type < 37 && *(volatile int *)(0x529628 + 0x64 * type) == 1 && type != 28 && type != 29;
+    kind = type >= 0 && type < 37 ? *(volatile int *)(0x529628 + 0x64 * type) : 0;      /* 1 bullets, 2 thrown, 3 flame */
+    gun = kind == 1 && type != 28 && type != 29;
+    ranged = (kind >= 1 && kind <= 3) && type != 28 && type != 29 && type != 34;          /* not scopes, not the detonator */
 
     /* aiming a gun: closer, narrower, slower.  The game asks for its standard 70 again every frame. */
     k = 0.15f * ts;
@@ -197,15 +216,19 @@ __attribute__((used)) int ots_cam(unsigned char *c, const float *pivot)
 
     OTS_VIEW = gun ? 2 : 1;
 
-    /* Tommy faces where you look while aiming, or while firing on the spot (firing on the move stays the game's).
-     * With a one-handed gun (CWeaponInfo flag CANAIM_WITHARM) the game is also asked to aim his arm. */
-    i = !tgt && (aim || (fire && ots_pad(0) > -30 && ots_pad(0) < 30 && ots_pad(1) > -30 && ots_pad(1) < 30));
+    /* Tommy faces where you look while aiming or firing.  With a ranged weapon that holds on the move too, and
+     * ots_group and ots_move have him strafe and backpedal; with fists and the like, only on the spot, or he
+     * could not turn to run.  The game is also asked to aim his gun: the arm for a one-handed one, else his
+     * body (CPed::AimGun sorts that out), and ots_arm gives it the view's pitch. */
+    if (ranged) facing = !tgt && (aim || fire || *(volatile int *)(ped + 0x244) == PED_ATTACK);
+    else facing = !tgt && (aim || (fire && ots_pad(0) > -30 && ots_pad(0) < 30 && ots_pad(1) > -30 && ots_pad(1) < 30));
+    ots_strafe = facing && ranged;
     h = ots_wrap(ots_yaw - 0.5f * PI);
-    if (i) {
+    if (facing) {
         F32A((unsigned)ped + 0x374) = h;             /* rotation now */
         F32A((unsigned)ped + 0x378) = h;             /* rotation wanted */
     }
-    if (i && gun && (*(volatile unsigned *)(0x529684 + 0x64 * type) & 0x80)) {
+    if (facing && ranged && kind != 2 && (aim || fire)) {
         ots_arm_on(ped, h);
         ots_armed = ped;
     } else if (ots_armed) {
@@ -217,6 +240,71 @@ __attribute__((used)) int ots_cam(unsigned char *c, const float *pivot)
     *(volatile unsigned *)0x600F00 = 0;
     *(volatile unsigned *)0x600FA0 = 0;
     return 1;
+}
+
+/* In place of CPlayerPed::ProcessAnimGroups: while strafing sideways or backwards, the game's strafe animation
+ * groups (on the disc and loaded; the Xbox build never picks them).  Returns 0 to leave the choice to the game. */
+__attribute__((used)) int ots_group(unsigned char *ped)
+{
+    float x, y, a;
+    int type, g;
+
+    if (!OTS_VIEW || !ots_strafe || ped != PLAYER()) return 0;
+    x = ots_walk(0x94078);
+    y = ots_walk(0x940A0);
+    if (x * x + y * y < 30.0f * 30.0f) return 0;
+    a = ots_atan2(-x, -y);                                        /* 0 ahead, positive to the left */
+    if (a < 0.873f && a > -0.873f) return 0;                      /* within 50 degrees of ahead: run forwards */
+    type = *(volatile int *)(ped + 0x408 + 0x18 * *(volatile signed char *)(ped + 0x504));
+    g = type == 30 ? 55 : (type == 11 || type == 31 || type == 33) ? 58 : 52;          /* rocket, heavy, others */
+    if (a < 2.269f && a > -2.269f) g += a > 0.0f ? 1 : 2;         /* back, left, right */
+    if (*(volatile int *)(ped + 0x1F4) != g) {
+        unsigned p = (unsigned)ped, f = 0xEF22B;                  /* CPed::ReApplyMoveAnims */
+        *(volatile int *)(ped + 0x1F4) = g;
+        __asm__ volatile("pushl %1\n call *%0" : "+a"(f), "+c"(p) : : "edx", "memory", "cc");
+    }
+    return 1;
+}
+
+__attribute__((used)) int ots_moving(void) { return OTS_VIEW && ots_strafe; }
+
+/* The flamethrower burns level along his heading: tilt it (args: shooter, from, to; dir is the particles') */
+__attribute__((used)) void ots_flame(unsigned *args, float *dir)
+{
+    const float *from = (const float *)(args + 1);
+    float *to = (float *)(args + 4);
+    unsigned char *shooter = (unsigned char *)args[0];
+    float s, c, h;
+    int i;
+
+    if (!OTS_VIEW || shooter != PLAYER() || *(void *volatile *)(shooter + 0x508)) return;
+    h = ots_sqrt(dir[0] * dir[0] + dir[1] * dir[1]);
+    ots_sincos(ots_pitch, &s, &c);
+    dir[0] *= c;
+    dir[1] *= c;
+    dir[2] = h * s;
+    for (i = 0; i < 3; i++) to[i] = from[i] + dir[i];
+}
+
+/* A grenade, bottle or gas canister just created: add the view's pitch to the throw, same speed.
+ * frame is CProjectileInfo::AddProjectile's: +8 thrower, +0xC weapon type, -0xC where the new object is kept. */
+__attribute__((used)) void ots_throw(const unsigned char *frame)
+{
+    unsigned char *thrower = *(unsigned char *const *)(frame + 8);
+    int type = *(const int *)(frame + 0xC);
+    float *v = (float *)(**(unsigned char **const *)(frame - 0xC) + 0x70);
+    float h, m, e, s, c;
+
+    if (!OTS_VIEW || thrower != PLAYER() || type < 12 || type > 15) return;
+    h = ots_sqrt(v[0] * v[0] + v[1] * v[1]);
+    if (h < 1e-4f) return;                                        /* dropped, not thrown */
+    m = ots_sqrt(h * h + v[2] * v[2]);
+    e = ots_atan2(v[2], h) + ots_pitch;
+    e = e > 1.35f ? 1.35f : e < -1.0f ? -1.0f : e;
+    ots_sincos(e, &s, &c);
+    v[0] *= m * c / h;
+    v[1] *= m * c / h;
+    v[2] = m * s;
 }
 
 /* A shot with no lock-on leaves level along Tommy's heading.  Turn it towards whatever is under the crosshair,
@@ -312,10 +400,16 @@ __attribute__((used)) void ots_apply(float *cam)
     want = want < 1.0f ? want * reach - OTS_PAD : reach;
     ots_ease(&ots_back, want > 0.15f ? want : 0.15f, ts);
 
-    for (i = 0; i < 3; i++) {
-        float p = shoulder[i] - fwd[i] * ots_back + (i == 2 ? OTS_LIFT * ots_back / OTS_BACK : 0.0f);
-        cam[12 + i] += (p - cam[12 + i]) * ots_blend;
+    for (i = 0; i < 3; i++) eye[i] = shoulder[i] - fwd[i] * ots_back;
+    eye[2] += OTS_LIFT * ots_back / OTS_BACK;
+    want = ots_back < OTS_SQUEEZE ? (OTS_SQUEEZE - ots_back) * OTS_OVER : 0.0f;   /* squeezed: up and over him */
+    if (want > 0.0f) {
+        for (i = 0; i < 3; i++) to[i] = eye[i];
+        to[2] += want + OTS_PAD;
+        k = ots_trace(eye, to, 0) * (want + OTS_PAD) - OTS_PAD;                   /* but not into a ceiling */
+        if (k > 0.0f) eye[2] += k < want ? k : want;
     }
+    for (i = 0; i < 3; i++) cam[12 + i] += (eye[i] - cam[12 + i]) * ots_blend;
     ((void (*)(void *, float))0x1CFA30)(*(void *volatile *)0x3C70E8, OTS_NEAR);
 }
 
@@ -336,6 +430,24 @@ __asm__(".text\n"
         "  pushfl\n  pushal\n"
         "  leal 44(%esp),%eax\n  pushl %eax\n  pushl %ebx\n  call ots_arm\n  addl $8,%esp\n"
         "  popal\n  popfl\n  pushl $0xECA22\n  ret\n"
+        ".globl ots_group_stub\n"          /* replaces: call 0xF108B (ecx = player ped) */
+        "ots_group_stub:\n"
+        "  pushfl\n  pushal\n  pushl %ecx\n  call ots_group\n  addl $4,%esp\n  testl %eax,%eax\n"
+        "  popal\n  jnz 1f\n  popfl\n  pushl $0xF108B\n  ret\n"
+        "1:\n  popfl\n  ret\n"
+        ".globl ots_move_stub\n"           /* replaces: call 0x71612 (GetWeaponFirstPersonOn) in the movement code */
+        "ots_move_stub:\n"
+        "  pushal\n  call ots_moving\n  testl %eax,%eax\n  popal\n  jnz 1f\n  pushl $0x71612\n  ret\n"
+        "1:\n  movb $1,%al\n  ret\n"
+        ".globl ots_flame_stub\n"          /* replaces: call 0x169D3C in the flamethrower (stack: shooter, from, to) */
+        "ots_flame_stub:\n"
+        "  pushfl\n  pushal\n"
+        "  leal -0xC(%ebp),%eax\n  pushl %eax\n  leal 44(%esp),%eax\n  pushl %eax\n  call ots_flame\n  addl $8,%esp\n"
+        "  popal\n  popfl\n  pushl $0x169D3C\n  ret\n"
+        ".globl ots_throw_stub\n"          /* replaces: mov esi,[ebp-0xC]; mov eax,[esi] just after the throw speed */
+        "ots_throw_stub:\n"
+        "  pushfl\n  pushal\n  pushl %ebp\n  call ots_throw\n  addl $4,%esp\n  popal\n  popfl\n"
+        "  movl -0xC(%ebp),%esi\n  movl (%esi),%eax\n  ret\n"
         ".globl ots_shot_stub\n"            /* replaces: call 0xAAB4D in the two bullet routines (edi from, ebx to) */
         "ots_shot_stub:\n"
         "  pushfl\n  pushal\n"

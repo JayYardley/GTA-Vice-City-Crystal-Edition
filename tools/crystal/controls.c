@@ -21,6 +21,12 @@
 #define AA      U8(0x600F4E)          /* 720p anti-aliasing, read by the start-up stub */
 #define TRL_OFF(k) U8(0x600F54 + (k))  /* Trails parts switched off (trails.c) */
 
+/* the cheat menu's settings live with it (cheats.c, jump table at its start) */
+#define CHEAT_WRITE ((void (*)(char *, const unsigned short *))0x606000)
+#define CHEAT_LINE  ((void (*)(const char *, const char *))0x606005)
+#define CHEAT_RESET ((void (*)(void))0x60600A)
+
+
 __attribute__((used)) unsigned char ctl_tab[ACTIONS];     /* 0 = the preset's button, else control + 1 */
 static unsigned char val[NROWS];                          /* the same per row */
 static unsigned char state, crow, set_, swapped, loaded;          /* capture: 0 idle, 1 wait for release, 2 listening, 3 release */
@@ -46,6 +52,7 @@ static int effective(int r) { return val[r] ? val[r] - 1 : dflt(r); }
 static void assign(int r, int c) { val[r] = (unsigned char)(c == dflt(r) || !is_button(c) ? 0 : c + 1); }
 
 #include "ots.c"
+#include "savecompat.c"
 
 /* ------------------------------------------------------------------------------------------------ CrystalHD.ini */
 typedef int (__attribute__((stdcall)) *NtCreate)(void **, unsigned, void *, void *, void *, unsigned, unsigned, unsigned,
@@ -90,6 +97,7 @@ __attribute__((used)) int ctl_write(void *h)
     buf[AA_AT] = AA ? '1' : '0';
     buf[OTS_AT] = OTS_ON ? '1' : '0';
     for (i = 0; i < 3; i++) buf[TRL_AT[i]] = TRL_OFF(i) ? '0' : '1';
+    CHEAT_WRITE(buf, CHEAT_AT);
     return ini_io(h, CTL_INI_AT, buf, TPL_LEN, 1);
 }
 
@@ -133,6 +141,7 @@ static void flag_lines(const char *s, const char *end)
     flag_line(s, end, "TrailsLighting=", &TRL_OFF(0), '0');
     flag_line(s, end, "TrailsColour=", &TRL_OFF(1), '0');
     flag_line(s, end, "TrailsBlur=", &TRL_OFF(2), '0');
+    CHEAT_LINE(s, end);
 }
 
 __attribute__((used)) void ctl_load(void)
@@ -145,6 +154,7 @@ __attribute__((used)) void ctl_load(void)
     state = 0; swapped = 0;
     AA = 0;
     OTS_ON = 0;
+    CHEAT_RESET();
     for (r = 0; r < 3; r++) TRL_OFF(r) = 0;
     h = ini_open(0x80100000, 1, 1, 0x60);
     if (h) {

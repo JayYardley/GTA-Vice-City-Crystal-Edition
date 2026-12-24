@@ -63,6 +63,13 @@ def template():
         t += b'; ' + text + b'\r\n' + key
         trl.append(len(t))
         t += b'1\r\n'
+    cheat = []
+    for text, key, val in ((b'In-game cheat menu, opened by clicking both sticks. 0 = off, 1 = on.', b'CheatMenu=', b'0'),
+                           (b'Cheat menu place (percent of the screen) and size (percent).', b'CheatMenuX=', b'+00'),
+                           (None, b'CheatMenuY=', b'+00'), (None, b'CheatMenuSize=', b'100')):
+        t += (b'; ' + text + b'\r\n' if text else b'') + key
+        cheat.append(len(t))
+        t += val + b'\r\n'
     t += (b'[Controls]\r\n'
          b'; Controller mapping, also set in Crystal Config > Controls.\r\n'
          b"; Default = the game's own button. Or: A B X Y Black White LT RT\r\n"
@@ -73,13 +80,13 @@ def template():
         t += ('; %s: %s.\r\n%s=' % (head[s], label.lower(), key)).encode()
         where.append(len(t))
         t += b'Default\r\n'
-    return t, where, aa, ots, trl
+    return t, where, aa, ots, trl, cheat
 
 
 def header():
-    t, where, aa, ots, trl = template()
+    t, where, aa, ots, trl, cheat = template()
     c = lambda s: '"%s"' % s.replace('\\', '\\\\').replace('"', '\\"').replace('\r', '\\r').replace('\n', '\\n')
-    out = ['/* made by controls_gen.py - do not edit */', '#define AA_AT %d' % aa, '#define OTS_AT %d' % ots, 'static const unsigned short TRL_AT[3] = { %d, %d, %d };' % tuple(trl), '#define NROWS %d' % len(ROWS), '#define TPL_LEN %d' % len(t),
+    out = ['/* made by controls_gen.py - do not edit */', '#define AA_AT %d' % aa, '#define OTS_AT %d' % ots, 'static const unsigned short TRL_AT[3] = { %d, %d, %d };' % tuple(trl), 'static const unsigned short CHEAT_AT[4] = { %d, %d, %d, %d };' % tuple(cheat), '#define NROWS %d' % len(ROWS), '#define TPL_LEN %d' % len(t),
            'static const char TPL[] = %s;' % c(t.decode()),
            'static const struct { unsigned char set, group, n, act[2]; unsigned short at; const char *key, *label; } ROW[NROWS] = {']
     for (s, key, label, grp, acts), at in zip(ROWS, where):

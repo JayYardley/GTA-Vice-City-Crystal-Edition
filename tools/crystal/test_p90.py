@@ -1,4 +1,5 @@
-"""The game's Display page: rows say Crystal Config, only the top one can be used.  Usage: test_p90.py P90.xbe"""
+"""The game's Display page: a welcome, the prompt highlighted on the bottom line with its A button, no heading; A still
+opens Crystal Config.  Usage: test_p90.py P93.xbe"""
 import sys, struct, capstone
 from menu_harness import *
 from unicorn.x86_const import UC_X86_REG_EAX, UC_X86_REG_EBX, UC_X86_REG_ESP
@@ -38,7 +39,7 @@ entry = tgt(e, 0x5D50A2); seen = []
 e.fn[0x1A75A0] = lambda e: seen.append((u16(e, e.r32(e.reg(UC_X86_REG_ESP) + 8)), e.r32(e.reg(UC_X86_REG_ESP) + 4), e.reg(UC_X86_REG_EBX)))
 def text(obj):
     seen.clear(); e.call(entry, args=(0x1111, STR, 3, 4, 5), ebx=obj, max_ins=20000); return seen[0] if seen else None
-want = ['CrYSTAl CONFIG', 'SCrEEN, HUD & GrAPHICS', 'WOrlD & CAmErA', 'CONTrOlS & mOD HUB', 'PrESS A TO OPEN']
+want = ['WElCOmE TO CrYSTAl EDITION', 'All SETTINGS NOW lIVE IN', 'CrYSTAl CONFIG', 'ENJOY YOUr STAY IN VICE CITY', 'PrESS    TO ENTEr']
 for first in (300, 307):
     got = [text(BASE + (first + i) * 0x110) for i in range(5)]
     check('rows %d-%d read %s' % (first, first + 4, ' / '.join(want)), [g[0] for g in got] == want and all(g[1] == 0x1111 for g in got) and
@@ -46,6 +47,14 @@ for first in (300, 307):
 check('every On/Off and radar value is left undrawn', all(text(o) is None for g in groups.values() for o in g))
 check('other text is untouched', text(BASE + 296 * 0x110) == ('Brightness', 0x1111, BASE + 296 * 0x110) and text(0x1234560)[0] == 'Brightness'
       and text(BASE + 312 * 0x110)[0] == 'Brightness')
+def said(s_, state=6):
+    e.w32(0x5A5218, state); e.w32(0x5A521C, state); e.uc.mem_write(STR, (s_ + '\0').encode('utf-16le'))
+    r = text(BASE + 20 * 0x110); e.uc.mem_write(STR, 'Brightness\0'.encode('utf-16le')); return r
+check('the page heading is not drawn, in any of the game\'s languages', all(said(n) is None for n in
+      ('DISPLAY', 'Display', 'display', 'AFFICHAGE', 'ANZEIGE', 'VIDEO', 'PANTALLA')))
+check('... only the whole word, and only on this page', all(said(n) is not None for n in ('DISPLAYS', 'DISPLA', 'BRIEF'))
+      and said('DISPLAY', state=3) is not None)
+e.w32(0x5A5218, 6); e.w32(0x5A521C, 6)
 scene(e, 0x157)
 check('a menu that is not the stock one is left alone', text(BASE + 300 * 0x110)[0] == 'Brightness')
 e.w32(0x5A4B6C, 0); check('no menu at all: left alone, no fault', text(BASE + 300 * 0x110)[0] == 'Brightness')
@@ -66,15 +75,42 @@ def run(row_mat, count=0x158, state=6):
     during.clear(); e.call(draw_at, args=(0x777,), max_ins=20000)
     return e.reg(UC_X86_REG_EAX)
 near = lambda a, b: all(abs(x - y) < 0.01 for x, y in zip(a, b))
+BOTTOM = (3.2, 329.75, -338.2)
 r = run((0.99998, 196.6, -159.2))
 check('the brightness bar is left out while the page draws, then put back', during['bar'] == 0x10 and e.r32(BASE + BAR + 8) == 0x14 and r == 0xABCD, (during, r))
-check('top row: the highlight is drawn as wide as the others, then put back', all(near(m, (3.0, 318.45, -159.2)) for m in during['hl']) and
+check('the highlight is drawn on the bottom line, then put back', all(near(m, BOTTOM) for m in during['hl']) and
       all(near(mat(e, i), (0.99998, 196.6, -159.2)) for i in (7, 8)), during['hl'])
-for other in ((2.99995, 318.45, -205.25), (0.75, 528.6, -396.75), (1.0, 140.0, -40.0)):
+for row in ((2.99995, 318.45, -205.25), (3.0, 318.4, -252.7), (3.2, 330.75, -297.35)):
+    run(row); assert all(near(m, BOTTOM) for m in during['hl']) and all(near(mat(e, i), row) for i in (7, 8)), row
+check('... from any of the rows', True)
+for other in ((0.75, 528.6, -396.75), (1.0, 140.0, -40.0)):
     run(other); assert all(near(m, other) for m in during['hl']), other
 check('the highlight is not touched anywhere else', True)
 run((1.0, 196.6, -159.2), state=3); check('... nor on another page', all(near(m, (1.0, 196.6, -159.2)) for m in during['hl']))
 run((1.0, 196.6, -159.2), count=0x99); check('not the stock menu: nothing changed', during['bar'] == 0x14 and near(during['hl'][0], (1.0, 196.6, -159.2)))
+
+# ---- the A button ----
+drawn = []
+def renderer(e):
+    sp = e.reg(UC_X86_REG_ESP); st = e.r32(sp + 4); font = e.r32(sp + 8)
+    w = [e.r32(st + 4 * k) for k in range(62)]
+    fl = lambda v: struct.unpack('<f', struct.pack('<I', v))[0]
+    drawn.append((w[0], fl(w[1]), fl(w[2]), fl(w[0xCC // 4]), fl(w[0xE4 // 4]), fl(w[0xE8 // 4]), font))
+e.fn[0x5D6634] = renderer
+def button(flags=4, state=6, font=0x1234, popup=0, count=0x158, W=1920, H=1080):
+    scene(e, count); e.w32(0x5A5218, state); e.w32(0x5A521C, state); e.w32(0x5D4068, font); e.w32(0x5D4240, popup)
+    e.w32(0x2C090C, W); e.w32(0x2C0908, H); e.w32(BASE + 304 * 0x110 + 8, flags); setmat(e, 304, 1.0, 139.3, -355.25)
+    drawn.clear(); e.call(draw_at, args=(0x777,), max_ins=40000)
+    assert e.reg(UC_X86_REG_EAX) == 0xABCD
+    return drawn
+d = button()
+check('the A button goes into the gap of the bottom line', len(d) == 1 and d[0][0] == 0x41427574 and abs(d[0][1] - 686) < 2 and
+      abs(d[0][2] - 764) < 2 and d[0][3:] == (10000.0, 1.0, 1.0, 0x1234), d)
+d = button(W=640, H=480)
+check('... at 480p too', abs(d[0][1] - 228.7) < 1 and abs(d[0][2] - 339.55) < 1, d)
+check('no button unless that line is up on this page', not button(flags=0) and not button(state=3) and not button(popup=1)
+      and not button(font=0) and not button(count=0x99))
+e.w32(0x5D4240, 0)
 
 # ---- buttons ----
 pad_at = tgt(e, 0x5D512B)

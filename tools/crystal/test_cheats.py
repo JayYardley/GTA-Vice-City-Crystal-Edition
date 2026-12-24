@@ -1,0 +1,421 @@
+"""The in-game cheat menu, run from the patched XBE with the game's own routines faked.
+usage: test_cheats.py P95.xbe [ops.pkl]"""
+import sys, struct, pickle
+from test_legacy import *
+from unicorn.x86_const import *
+
+xbe = open(sys.argv[1], 'rb').read()
+import json
+S = json.load(open('cheat_sym.json'))                  # symbol addresses written by the build
+
+CHON, CHX, CHY, CHS = 0x609FF0, 0x609FF1, 0x609FF2, 0x609FF3
+PAD = 0x441058
+TS = 0x37394C
+n_ok = 0
+def check(name, cond, detail=''):
+    global n_ok
+    assert cond, (name, detail); n_ok += 1; print('PASS', name)
+
+DATA = STACK + 0x10000
+
+class G:
+    def __init__(g, W=640, H=480, squeeze=1.0, on=1):
+        e = g.e = Emu(xbe)
+        g.now = 10000; g.log = []; g.ops = []; g.node = 3; g.veh = DATA + 0x8000; g.ground = None; g.strings = DATA + 0x4000
+        g.names = {}
+        e.w32(0x2C090C, W); e.w32(0x2C0908, H)
+        g.wf(0x5D4438, squeeze); g.wf(0x52A8EC, squeeze)
+        g.wf(TS, 1.0); e.w8(CHON, on); e.w8(CHS, 100)
+        ped = g.ped = DATA + 0x1000
+        e.w8(0x373B2C, 0); e.w32(0x2CA200, ped)
+        for i, v in enumerate((100.0, 200.0, 10.0)): g.wf(ped + 0x34 + 4 * i, v)
+        g.wf(ped + 0x14, 0.0); g.wf(ped + 0x18, 1.0)
+        for a in (0x373924, 0x373925): e.w8(a, 0)
+        e.uc.mem_write(0x3C7C98, b'\x80' * 0x4000)
+        g.wf(0x3CCC98, 6.0)
+        e.fn[0x19982D] = lambda e: e.uc.reg_write(UC_X86_REG_EAX, g.now)
+        e.fn[0x132FD4] = g.text_get
+        e.fn[0x1259D5] = g.rect
+        e.fn[0x113D9F] = g.text
+        e.fn[0x113705] = lambda e: g.log.append(('flush',))
+        e.fn[0x5DCCEA] = lambda e: g.log.append(('stock popup',))
+        e.fn[0x5E5B7E] = lambda e: (g.log.append(('cal input',)), e.uc.reg_write(UC_X86_REG_EAX, 0))
+        e.fn[0x126D8D] = g.request
+        for a, nm in ((0x128BFA, 'load'), (0x128F59, 'deletable'), (0x128FC3, 'deletable txd'), (0xAA2BB, 'world add')):
+            e.fn[a] = (lambda nm: lambda e: g.log.append((nm, e.reg(UC_X86_REG_EAX))))(nm)
+        e.fn[0x4F354] = g.find_node
+        e.fn[0x154AAA] = lambda e: (g.log.append(('pool',)), e.uc.reg_write(UC_X86_REG_EAX, g.veh))
+        e.fn[0x133180] = g.ctor('car', 8)
+        e.fn[0x14456D] = g.ctor('bike', 4)
+        e.fn[0x15A0BC] = g.ctor('boat', 4)
+        e.hooks_ground = None
+        uc = e.uc
+        uc.mem_write(0xAD745, b'\xc3')
+        e.fn[0xAD745] = g.find_ground
+
+    def wf(g, a, v): g.e.uc.mem_write(a, struct.pack('<f', v))
+    def rf(g, a): return struct.unpack('<f', bytes(g.e.uc.mem_read(a, 4)))[0]
+    def retn(g, e, n):                                   # make the return pop n bytes, as the real routine does
+        esp = e.reg(UC_X86_REG_ESP); ret = e.r32(esp)
+        e.w32(esp + n, ret); e.uc.reg_write(UC_X86_REG_ESP, esp + n)
+    def wstr(g, a):
+        out = ''
+        while True:
+            c = struct.unpack('<H', bytes(g.e.uc.mem_read(a, 2)))[0]
+            if not c: return out
+            out += chr(c); a += 2
+    def text_get(g, e):
+        key = bytes(e.uc.mem_read(e.r32(e.reg(UC_X86_REG_ESP) + 4), 16)).split(b'\0')[0].decode()
+        assert e.reg(UC_X86_REG_ESI) == 0x51F870
+        s = g.names.get(key, key + ' missing')
+        at = g.strings; e.uc.mem_write(at, (s + '\0').encode('utf-16le')); g.strings += 2 * len(s) + 2
+        if g.strings > DATA + 0x7F00: g.strings = DATA + 0x4000
+        e.uc.reg_write(UC_X86_REG_EAX, at); g.retn(e, 4)
+    def rect(g, e):
+        r = struct.unpack('<4f', bytes(e.uc.mem_read(e.reg(UC_X86_REG_EAX), 16)))
+        col = bytes(e.uc.mem_read(e.reg(UC_X86_REG_ECX), 4))
+        g.ops.append(('r', r[0], r[3], r[2], r[1], tuple(col)))
+    def text(g, e):
+        esp = e.reg(UC_X86_REG_ESP)
+        x, y = g.rf(esp + 4), g.rf(esp + 8)
+        align = 'r' if e.r8(0x518602) else 'c' if e.r8(0x518601) else 'l'
+        g.ops.append(('t', x, y, g.rf(0x5185EC), g.rf(0x5185F0), tuple(e.uc.mem_read(0x5185E8, 4)), align,
+                      g.wstr(e.reg(UC_X86_REG_EAX))))
+    def request(g, e):
+        esp = e.reg(UC_X86_REG_ESP); m, fl = e.r32(esp + 4), e.r32(esp + 8)
+        g.log.append(('request', m, fl)); e.w8(0x39BEB0 + m * 20, g.load_state)
+    load_state = 1
+    def find_node(g, e):
+        esp = e.reg(UC_X86_REG_ESP)
+        g.log.append(('node search', g.rf(esp + 4), g.rf(esp + 8), g.rf(esp + 12), g.rf(esp + 16)))
+        assert e.reg(UC_X86_REG_EDX) == 0x3DF720 and e.reg(UC_X86_REG_ECX) & 0xFF == 0
+        e.uc.reg_write(UC_X86_REG_EAX, g.node & 0xFFFFFFFF); g.retn(e, 32)
+    def ctor(g, kind, n):
+        def f(e):
+            esp = e.reg(UC_X86_REG_ESP)
+            if kind == 'car': model, by, this = e.r32(esp + 4), e.r32(esp + 8), e.reg(UC_X86_REG_EAX)
+            else: model, by, this = e.reg(UC_X86_REG_EAX), e.r32(esp + 4), e.reg(UC_X86_REG_EBX)
+            g.log.append((kind, model, by, this)); e.uc.reg_write(UC_X86_REG_EAX, this); g.retn(e, n)
+        return f
+    def find_ground(g, e):
+        esp = e.reg(UC_X86_REG_ESP)
+        found = 0 if g.ground is None else 1
+        e.w8(e.reg(UC_X86_REG_ESI), found)
+        # xmm0 = x on entry, the height on return
+        e.uc.reg_write(UC_X86_REG_XMM0, struct.unpack('<I', struct.pack('<f', g.ground or 0.0))[0])
+
+    def models(g, spec):
+        """spec: model id -> (key, vehicle type, shown name or None)"""
+        for m, (key, typ, name) in spec.items():
+            mi = DATA + 0x2000 + (m - 130) * 0x40
+            g.e.w32(0x381AF8 + 4 * m, mi)
+            g.e.w32(mi, 0x2A0000)
+            g.e.uc.mem_write(mi + 0x32, key.encode() + b'\0')
+            g.e.w32(mi + 0x3C, typ)
+            if name: g.names[key] = name
+
+    def pad(g, *down, ms=16, **analog):
+        """one frame: these controls held"""
+        g.now += ms
+        st = [0] * 24
+        for c in down: st[c] = 255
+        for k, v in analog.items(): st[int(k[1:])] = v
+        g.e.uc.mem_write(PAD + 0x18, struct.pack('<24h', *st))
+        g.e.call(S['cheat_pad'], args=(PAD,), max_ins=3000000)
+        return struct.unpack('<24h', bytes(g.e.uc.mem_read(PAD + 0x18, 48)))
+
+    def frame(g, *down, **kw):
+        out = g.pad(*down, **kw)
+        g.draw()
+        return out
+    def draw(g):
+        g.ops = []
+        eip = g.e.call(S['cheat_draw_entry'], max_ins=3000000)
+        assert eip == KERN + 0x300, hex(eip)
+        return g.ops
+    def tap(g, *c, **kw):
+        g.frame(*c, **kw); g.frame()
+    def texts(g): return [o[-1] for o in g.ops if o[0] == 't']
+    def title(g): return g.texts()[0] if g.texts() else None
+    def chosen(g):
+        bar = [o for o in g.ops if o[0] == 'r' and o[5][3] == 122]
+        if not bar: return None
+        _, x1, y1, x2, y2, _ = bar[0]
+        return [o[-1] for o in g.ops if o[0] == 't' and y1 - 1 <= o[2] < y2 and o[6] == 'l'][0]
+    def goto(g, label):
+        for _ in range(200):
+            if g.chosen() == label: return
+            g.tap(DOWN)
+        raise AssertionError(('no row', label, g.texts()))
+    def enter(g, label): g.goto(label); g.tap(A)
+
+LT, WHITE_, RT, BLACK, UP, DOWN, LEFT, RIGHT = 4, 5, 6, 7, 8, 9, 10, 11
+X, Y, A, Bk, L3, R3, START = 16, 17, 18, 19, 20, 21, 12
+
+# ---------------------------------------------------------------- opening and closing
+g = G(on=0)
+g.frame(); g.frame(L3, R3)
+check('off by default: the sticks do nothing', not g.ops and g.rf(TS) == 1.0)
+g = G()
+g.frame(); g.frame(L3)
+check('one stick alone does nothing', not g.ops)
+out = g.frame(L3, R3)
+check('the second stick, pressed later, opens it at once', g.title() == 'CHEATS', g.texts())
+check('slow motion while open', abs(g.rf(TS) - 0.05) < 1e-6)
+check('the game gets no input from that frame on', not any(out))
+for _ in range(120): g.frame(L3, R3)
+check('holding both sticks for two seconds keeps it open', g.title() == 'CHEATS')
+g.frame(L3); g.frame(L3, R3)
+check('letting go of only one and pressing again does not close it', g.title() == 'CHEATS')
+g.frame()
+out = g.frame(L3, R3)
+check('a second click of both closes it and puts the speed back', not g.ops and g.rf(TS) == 1.0)
+out = g.frame(L3, R3)
+check('buttons still held after closing stay hidden from the game', not any(out))
+g.frame(); out = g.frame(A)
+check('and once released the pad is normal again', out[A] == 255)
+g.wf(TS, 0.25); g.frame(); g.frame(L3, R3); g.frame(); g.frame(L3, R3)
+check('a slowed game speed is restored as it was', g.rf(TS) == 0.25)
+g.wf(TS, 1.0); g.frame()
+g.frame(L3, R3); g.frame()
+for a in (0x373924, 0x373925):
+    g.e.w8(a, 1); g.pad(); g.draw()
+    check('pause (%x) closes it' % a, not g.ops and g.rf(TS) == 1.0); g.e.w8(a, 0)
+    g.frame(); g.frame(L3, R3); g.frame()
+g.e.uc.mem_write(PAD + 0x7C, b'\x01\0'); g.pad(); g.draw()
+check('controls taken away (cutscene) closes it', not g.ops and g.rf(TS) == 1.0)
+g.pad(L3, R3); g.draw()
+check('and it cannot be opened then', not g.ops)
+g.e.uc.mem_write(PAD + 0x7C, b'\0\0'); g.pad(); g.draw()
+g = G(); g.pad(); g.pad(L3, R3)
+check('not opened while the game is not drawing (front end)', g.rf(TS) == 1.0)
+
+# ---------------------------------------------------------------- missions, the adrenaline pill, cutscenes
+WIDE, THIRD = 0x43F43D, struct.unpack('<f', struct.pack('<f', 1.0 / 3))[0]
+g = G(); g.e.w32(0x31C670, 0x1234); g.e.w32(0x320AB0 + 0x1234, 1); g.frame(); g.frame(L3, R3)
+check('opens during a mission as usual', g.title() == 'CHEATS' and abs(g.rf(TS) - 0.05) < 1e-6)
+
+def pill(g, on=True):
+    g.e.w8(g.ped + 0x63B, 1 if on else 0); g.e.w32(g.ped + 0x634, 50000 if on else 0)
+g = G(); pill(g); g.wf(TS, THIRD); g.frame(); g.frame(L3, R3)
+check('opens while the pill works', g.title() == 'CHEATS')
+for _ in range(3): g.pad(); g.wf(TS, THIRD); g.draw()          # the game rewrites the pill speed every frame
+check('and stays in slow motion though the pill keeps writing its speed', abs(g.rf(TS) - 0.05) < 1e-6)
+check('the pill is left running', g.e.r32(g.ped + 0x634) == 50000)
+g.frame(); g.frame(L3, R3)
+check('closing returns to the pill speed', abs(g.rf(TS) - THIRD) < 1e-6)
+g.frame(); g.frame(L3, R3); g.frame()
+g.pad(); g.wf(TS, 1.0); g.draw()                               # the pill wears off with the menu open
+g.frame(L3, R3)
+check('a pill that wears off with the menu open leaves normal speed', g.rf(TS) == 1.0)
+
+g = G(); g.frame(); g.frame(L3, R3); g.frame()
+g.pad(); g.e.w8(WIDE, 1); g.draw()
+check('a cutscene starting shuts the menu that same frame, at full speed', not g.ops and g.rf(TS) == 1.0)
+g.frame(); g.frame(L3, R3)
+check('it cannot be opened during a cutscene', not g.ops and g.rf(TS) == 1.0)
+g.e.w8(WIDE, 0); g.frame(); g.frame(L3, R3)
+check('it opens again after the cutscene', g.title() == 'CHEATS')
+
+for on in (1, 0):
+    g = G(on=on); pill(g); g.wf(TS, THIRD); g.frame()
+    if on: g.frame(L3, R3); g.frame()
+    g.pad(); g.e.w8(WIDE, 1); g.draw()
+    check('a cutscene ends the pill (menu %s)' % ('open' if on else 'turned off'),
+          g.rf(TS) == 1.0 and g.e.r32(g.ped + 0x634) == 0 and not g.ops, (g.rf(TS), g.e.r32(g.ped + 0x634)))
+
+g = G(); g.e.w8(WIDE, 1); g.wf(TS, 0.5); g.frame()
+check('a speed the cutscene script set is left alone', g.rf(TS) == 0.5)
+
+# ---------------------------------------------------------------- folders
+g = G(); g.frame(); g.frame(L3, R3); g.frame()
+check('root folders', g.texts()[1:13:2] == ['Vehicles', 'Player', 'Skins', 'Weather', 'World', 'People'], g.texts())
+g.tap(Bk)
+check('B at the top does not close', g.title() == 'CHEATS')
+g.tap(DOWN)
+check('down moves', g.chosen() == 'Player')
+g.tap(A)
+check('A opens a folder', g.title() == 'PLAYER' and g.chosen() == 'Full health')
+g.tap(Bk)
+check('B goes up, on the folder just left', g.title() == 'CHEATS' and g.chosen() == 'Player')
+g.tap(UP); g.tap(UP)
+check('up wraps', g.chosen() == 'People')
+g.frame(c1=127)
+start = g.chosen()
+for _ in range(10): g.frame(c1=127)
+check('the stick moves, and only repeats after a moment', g.chosen() == start == 'Vehicles', (start, g.chosen()))
+for _ in range(25): g.frame(c1=127)
+check('then repeats while held', g.chosen() != 'Vehicles')
+g.frame()
+
+# ---------------------------------------------------------------- cheats
+seen = []
+def cheat(a, then=None):
+    def f(e):
+        seen.append((a, round(g.rf(TS), 4)))
+        if then: then()
+    g.e.fn[a] = f
+g = G(); g.frame(); g.frame(L3, R3); g.frame()
+cheat(0x91C4C)
+g.enter('Player'); g.enter('Full health')
+check('a cheat runs, at normal speed', seen == [(0x91C4C, 1.0)], seen)
+check('and slow motion carries on', abs(g.rf(TS) - 0.05) < 1e-6 and g.title() == 'PLAYER')
+g.tap(Bk); g.enter('World')
+cheat(0x92241, lambda: g.wf(TS, g.rf(TS) * 2)); seen.clear()
+g.enter('Faster game speed'); g.enter('Faster game speed')
+g.frame(L3, R3)
+check('the speed cheats change the speed you return to', g.rf(TS) == 4.0 and seen == [(0x92241, 1.0), (0x92241, 2.0)], (g.rf(TS), seen))
+g.wf(TS, 1.0); g.frame(); g.frame(L3, R3); g.frame()
+g.goto('Flying cars')
+on_row = lambda name: [o[-1] for o in g.ops if o[0] == 't' and o[6] == 'r' and abs(o[2] - [p for p in g.ops if p[0] == 't' and p[-1] == name][0][2]) < 1]
+check('a switch shows OFF', on_row('Flying cars') == ['OFF'])
+cheat(0x92510, lambda: g.e.w8(0x3CFF5F, 1)); g.tap(A)
+check('and ON once it is on', on_row('Flying cars') == ['ON'])
+g.goto('Slower game speed')
+check('a long folder scrolls', 'Blow up all cars' not in g.texts() and g.chosen() == 'Slower game speed')
+g.tap(Bk); g.enter('People')
+check('the cheats that stay in a save are marked', g.texts().count('SAVES') == 3 and 'SAVES: stays in your save game' in g.texts())
+every = []
+for folder in ('PLAYER', 'SKINS', 'WEATHER', 'WORLD', 'PEOPLE'):
+    g = G(); g.frame(); g.frame(L3, R3); g.frame()
+    g.enter(folder.title())
+    n = {'PLAYER': 9, 'SKINS': 10, 'WEATHER': 6, 'WORLD': 13, 'PEOPLE': 5}[folder]
+    for i in range(n):
+        lab = g.chosen()
+        hit = []
+        for a in range(0x91800, 0x92B40): pass
+        every.append(lab); g.tap(DOWN)
+check('every cheat row is reachable', len(set(every)) == 43, len(set(every)))
+
+# ---------------------------------------------------------------- vehicles
+CARS = {130: ('landstal', 0, 'Landstalker'), 131: ('idaho', 0, 'Idaho'), 162: ('rhino', 0, 'Rhino'),
+        166: ('pizzaboy', 5, 'Pizza Boy'), 191: ('pcj600', 5, 'PCJ 600'), 183: ('predator', 1, 'Predator'),
+        155: ('hunter', 3, 'Hunter'), 180: ('airtrain', 4, None), 232: ('hotrina', 0, 'Hotring Racer'),
+        233: ('hotrinb', 0, 'Hotring Racer'), 140: ('mymod', 0, None)}
+def car_game(**kw):
+    g = G(**kw); g.models(CARS); g.frame(); g.frame(L3, R3); g.frame(); g.enter('Vehicles'); return g
+g = car_game()
+check('vehicle folders', g.texts()[1:11:2] == ['Cars', 'Bikes', 'Boats', 'Helicopters', 'Planes'], g.texts())
+g.enter('Cars')
+rows = [t for t in g.texts()[1:-1]]
+check('cars by name, twins numbered, unnamed mod cars by their key',
+      rows == ['Hotring Racer', 'Hotring Racer 2', 'Idaho', 'Landstalker', 'Rhino', 'mymod'] and g.title() == 'CARS', (g.title(), rows))
+g.log.clear()
+for i, v in enumerate((800, 1600, 48)): g.e.uc.mem_write(0x3DF724 + 3 * 20 + 2 * i, struct.pack('<h', v))
+g.enter('Rhino')
+k = [l[0] for l in g.log if l[0] != 'flush']
+check('spawn: request, load, road node, pool, build, add', k == ['request', 'load', 'deletable', 'deletable txd', 'node search', 'pool', 'car', 'world add'], k)
+check('the chosen model is built', ('car', 162, 1, g.veh) in g.log and ('request', 162, 1) in g.log, g.log)
+ns = [l for l in g.log if l[0] == 'node search'][0]
+check('searched just ahead of the player', ns[1:] == (100.0, 210.0, 10.0, 100.0), ns)
+check('placed on the road node', [g.rf(g.veh + 0x34 + 4 * i) for i in range(3)] == [100.0, 200.0, 10.0])
+check('unlocked, counted as a cheat', g.e.r32(g.veh + 0x230) == 1 and g.e.r8(0x3CFCB1) == 1 and g.e.r32(0x371090) == 1000)
+g.log.clear(); g.node = -1; g.tap(A)
+check('no road: nothing is built, and it says so', not any(l[0] in ('pool', 'car') for l in g.log) and 'No road nearby' in g.texts())
+g.node = 3; g.log.clear(); g.load_state = 0; g.tap(A)
+check('a model that will not load is left alone', not any(l[0] in ('pool', 'car') for l in g.log) and 'That vehicle could not be loaded' in g.texts())
+g.load_state = 1; g.log.clear(); g.e.fn[0x154AAA] = lambda e: e.uc.reg_write(UC_X86_REG_EAX, 0); g.tap(A)
+check('full vehicle pool: nothing is built', not any(l[0] in ('car', 'world add') for l in g.log))
+g = car_game(); g.enter('Bikes')
+check('bikes', g.texts()[1:3] == ['PCJ 600', 'Pizza Boy'], g.texts())
+g.log.clear(); g.enter('Pizza Boy')
+check('a bike is built as a bike', ('bike', 166, 1, g.veh) in g.log and ('world add', g.veh) in g.log, g.log)
+g.tap(Bk)
+check('B from a vehicle list goes to the vehicle folders', g.title() == 'VEHICLES')
+g.enter('Boats'); g.log.clear(); g.tap(A)
+check('no water: a boat does nothing but say so', not any(l[0] in ('pool', 'boat') for l in g.log) and 'No water nearby' in g.texts(), g.texts())
+def wet(g, x0, x1, y0, y1):
+    for x in range(int((x0 + 2448) / 32), int((x1 + 2448) / 32) + 1):
+        for y in range(int((y0 + 2048) / 32), int((y1 + 2048) / 32) + 1):
+            g.e.w8(0x3C7C98 + x * 128 + y, 0)
+wet(g, 40, 200, 240, 320); g.log.clear(); g.tap(A)
+pos = [g.rf(g.veh + 0x34 + 4 * i) for i in range(3)]
+check('open water: the boat goes on it, ahead of the player', ('boat', 183, 1, g.veh) in g.log and pos[1] >= 224 and pos[2] == 7.0, (pos, g.log))
+g.ground = 9.0; g.log.clear(); g.tap(A)
+check('water cells with land above them are not used', not any(l[0] == 'boat' for l in g.log))
+g.ground = -20.0; g.log.clear(); g.tap(A)
+check('sea bed below is fine', any(l[0] == 'boat' for l in g.log))
+g.tap(Bk); g.enter('Helicopters')
+check('helicopters', g.texts()[1:-1] == ['Hunter'])
+g.tap(Bk); g.enter('Planes')
+check('planes', g.texts()[1:-1] == ['airtrain'])
+many = {130 + i: ('veh%02d' % i, 0, 'Car %02d' % i) for i in range(90)}
+g = G(); g.models(many); g.frame(); g.frame(L3, R3); g.frame(); g.enter('Vehicles'); g.enter('Cars')
+for _ in range(20): g.tap(DOWN)
+check('long list scrolls with the cursor', g.chosen() == 'Car 20' and len(g.texts()) == 14, (g.chosen(), len(g.texts())))
+g.tap(RT)
+check('LT / RT page', g.chosen() == 'Car 31', g.chosen())
+g.tap(UP)
+
+# ---------------------------------------------------------------- the panel at different shapes
+for W, H, sq, name in ((640, 480, 1.0, '480p 4:3'), (640, 480, 4 / 3, '480p 16:9'), (1280, 720, 1.0, '720p')):
+    for x, y, size in ((0, 0, 100), (80, 60, 160), (-10, -30, 60)):
+        g = G(W=W, H=H, squeeze=sq); g.e.w8(CHX, x & 255); g.e.w8(CHY, y & 255); g.e.w8(CHS, size)
+        keep = bytes(g.e.uc.mem_read(0x5185E8, 88))
+        g.frame(); g.frame(L3, R3)
+        rs = [o for o in g.ops if o[0] == 'r']
+        check('%s at %d,%d x%d: panel on screen' % (name, x, y, size),
+              all(o[1] >= -0.5 and o[2] >= -0.5 and o[3] <= W + 0.5 and o[4] <= H + 0.5 for o in rs))
+        check('%s: text settings put back' % name, bytes(g.e.uc.mem_read(0x5185E8, 88)) == keep)
+        if len(sys.argv) > 2 and (x, y, size) == (0, 0, 100):
+            g.enter('Vehicles') if False else None
+
+# ---------------------------------------------------------------- calibration screen
+ST = DATA + 0x100
+def cal(g, mode=2):
+    g.e.w32(ST, mode); g.ops = []; g.log.clear()
+    eip = g.e.call(S['cheat_popup_entry'], args=(ST, 0x1234), max_ins=3000000)
+    assert eip == KERN + 0x300
+    return g.ops
+def cal_key(g):
+    g.log.clear()
+    g.e.call(S['cheat_cal_input'], args=(ST, 0), max_ins=1000)
+    return g.e.reg(UC_X86_REG_EAX), ('cal input',) in g.log
+g = G(on=0); cal(g)
+check('calibration screen with the menu off: nothing added', not g.ops and ('stock popup',) in g.log)
+g = G(); cal(g, mode=1)
+check('other popups: nothing added', not g.ops)
+cal(g)
+check('calibration screen with it on: the stock screen, then a sample with a Y hint',
+      g.log[0] == ('stock popup',) and 'CHEATS' in g.texts() and 'Y to move and size' in g.texts(), g.texts())
+def step(g, *c, **kw):
+    out = g.pad(*c, **kw); cal(g); return out
+step(g)
+check('calibration keys work normally', cal_key(g) == (0, True))
+step(g, Y)
+check('Y starts placing', 'LT/RT size   X reset   B done' in g.texts() and cal_key(g) == (1, False))
+step(g); out = step(g, RIGHT)
+step(g); step(g, DOWN); step(g); step(g, RT); step(g); step(g, RT); step(g)
+check('d-pad moves, triggers size, the game sees none of it',
+      (g.e.r8(CHX), g.e.r8(CHY), g.e.r8(CHS)) == (1, 1, 110) and not any(out), (g.e.r8(CHX), g.e.r8(CHY), g.e.r8(CHS)))
+step(g, X); step(g)
+check('X resets', (g.e.r8(CHX), g.e.r8(CHY), g.e.r8(CHS)) == (0, 0, 100))
+step(g, LT); step(g); step(g, RIGHT); step(g)
+saved = []
+g.e.fn[S['SAVE_FN']] = lambda e: saved.append((g.e.r8(CHX), g.e.r8(CHS)))
+out = step(g, Bk)
+check('B finishes and saves', saved == [(1, 95)] and 'Y to move and size' in g.texts(), saved)
+check('the B press does not also leave the calibration screen', cal_key(g) == (1, False) and not any(out))
+step(g, Bk)
+check('... for as long as it is held', cal_key(g) == (1, False))
+step(g); check('released: normal again', cal_key(g) == (0, True))
+g.frame(); g.frame(L3, R3)
+check('the sticks do nothing on the calibration screen', g.rf(TS) == 1.0)
+
+# ---------------------------------------------------------------- settings text
+buf = DATA + 0x300; at = DATA + 0x380
+def line(g, s):
+    g.e.uc.mem_write(buf, s.encode())
+    g.e.call(0x606005, args=(buf, buf + len(s)))
+g = G()
+g.e.call(0x60600A)
+check('defaults: off, centred on its usual place, full size', [g.e.r8(a) for a in (CHON, CHX, CHY, CHS)] == [0, 0, 0, 100])
+for s in ('CheatMenu=1', 'CheatMenuX=+12', 'CheatMenuY=-07', 'CheatMenuSize=130'): line(g, s + '\r')
+check('the four keys load', [g.e.r8(a) for a in (CHON, CHX, CHY, CHS)] == [1, 12, 249, 130])
+for s in ('CheatMenu=7', 'CheatMenuX=900', 'CheatMenuY=banana', 'CheatMenuSize=5'): line(g, s)
+check('bad values leave that line alone', [g.e.r8(a) for a in (CHON, CHX, CHY, CHS)] == [1, 12, 249, 130])
+g.e.uc.mem_write(at, struct.pack('<4H', 0, 2, 6, 10)); g.e.uc.mem_write(buf, b'?' * 16)
+g.e.call(0x606000, args=(buf, at))
+check('and are written back in the same form', bytes(g.e.uc.mem_read(buf, 13)) == b'1?+12?-07?130', bytes(g.e.uc.mem_read(buf, 13)))
+
+print('%d checks passed' % n_ok)

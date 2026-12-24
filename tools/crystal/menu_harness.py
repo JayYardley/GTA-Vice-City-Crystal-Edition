@@ -25,6 +25,28 @@ def cstr(e, a): return bytes(e.uc.mem_read(a, 80)).split(b'\0')[0].decode('latin
 
 QUADS, CTX = 0x5D44E0, STACK + 0x49000     # the popup's quad batch and a renderer context
 
+class Word(tuple):
+    """a 't' op put back together from the menu's one-call-per-glyph drawing; xs keeps each glyph's x"""
+
+def words(ops, adv):
+    out = []
+    for o in ops:
+        if o[0] != 't' or len(o[7]) != 1: out.append(o); continue
+        _, x, y, sx, sy, argb, right, s = o
+        p = out[-1] if out else None
+        if isinstance(p, Word) and p[2:7] == o[2:7]:
+            want = p.xs[-1] + adv(p[7][-1]) * 1.34 * sx / 30
+            if abs(x - want) < 0.05:
+                w = Word(p[:7] + (p[7] + s,)); w.xs = p.xs + [x]; out[-1] = w; continue
+        w = Word(o); w.xs = [x]; out.append(w)
+    return out
+
+ADV = (11,5,11,14,10,13,12,5,6,6,14,9,5,6,5,11,11,5,11,11,12,11,11,11,11,11,5,5,7,6,7,11,10,11,11,11,11,11,11,11,11,5,11,11,10,
+       22,11,11,11,17,17,11,12,11,12,19,11,11,11,6,11,6,10,17,10,11,11,11,11,11,11,11,11,5,11,11,8,17,11,11,11,17,11,11,12,11,
+       12,19,11,11,11,6,2,6,12)
+TRACK = 2                       # the menu's own extra space after each glyph (crystal_menu.c)
+GLYPH = 1.28 / 1.34             # the console draws a glyph at this much of the menu's text size
+
 def draw(e, anim=False):
     """run the menu through the game's real fill routine; returns rects ('r'), other quads ('q') and text ('t')"""
     FN, DR = KERN + 0x800, STACK + 0x48000
@@ -64,7 +86,7 @@ def draw(e, anim=False):
     assert eip == KERN + 0x300, hex(eip)
     ret = e.reg(UC_X86_REG_EAX)
     assert ret == 1, ret
-    return ops
+    return words(ops, lambda ch: ADV[ord(ch) - 32] + TRACK)
 
 _atlas = None
 def glyphs():
@@ -112,13 +134,15 @@ def render(ops, W, H):
             if px_ is not None: img = Image.fromarray(px_.clip(0, 255).astype(np.uint8)).convert('RGBA'); px_ = None
             _, x, y, sx, sy, argb, right, s = o
             px = 1.34 * sy; top = y - 1.165 * sy
-            for ch in s:
+            for k, ch in enumerate(s):
+                if isinstance(o, Word): x = o.xs[k]
                 if ord(ch) not in g: x += 10 * px / 30; continue
                 a, b, c, d = g[ord(ch)]
-                gl = atlas.crop((a, b, c, d)).resize((max(1, round((c - a) * px / 30)), max(1, round((d - b) * px / 30))), Image.LANCZOS)
+                gl = atlas.crop((a, b, c, d)).resize((max(1, round((c - a) * px * GLYPH / 30)),
+                                                      max(1, round((d - b) * px * GLYPH / 30))), Image.LANCZOS)
                 lay = Image.new('RGBA', gl.size, col(argb)); lay.putalpha(gl.getchannel('A').point(lambda v, a=argb >> 24: v * a // 255))
                 img.alpha_composite(lay, (max(0, round(x)), max(0, round(top))))
-                x += (c - a) * px / 30
+                x += (c - a) * px * GLYPH / 30     # (per-glyph builds set x from the op instead)
     if px_ is not None: img = Image.fromarray(px_.clip(0, 255).astype(np.uint8))
     return img.convert('RGB')
 

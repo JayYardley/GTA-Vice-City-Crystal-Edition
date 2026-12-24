@@ -1,0 +1,718 @@
+/* Crystal cheat menu: an overlay opened by clicking both sticks.
+ *
+ * Folders of the game's own cheats plus a spawner for every vehicle the game (or a mod pack) has loaded.  The world runs
+ * in slow motion while it is open.  Placed and sized from the screen calibration screen (Y).  Off unless CheatMenu=1.
+ * Linked at 0x606000 by build_crystal.py.
+ */
+typedef unsigned char u8;
+typedef unsigned short u16;
+typedef unsigned int u32;
+typedef short s16;
+
+#define U8(a)   (*(volatile u8 *)(a))
+#define S8(a)   (*(volatile signed char *)(a))
+#define U16(a)  (*(volatile u16 *)(a))
+#define U32(a)  (*(volatile u32 *)(a))
+#define I32(a)  (*(volatile int *)(a))
+#define F32(a)  (*(volatile float *)(a))
+
+/* the settings, at a fixed place for the Crystal Config menu */
+#define CH_ON     U8(0x609FF0)
+#define CH_X      S8(0x609FF1)          /* offset, percent of the screen */
+#define CH_Y      S8(0x609FF2)
+#define CH_SIZE   U8(0x609FF3)          /* percent, 0 = 100 */
+
+/* A game address the compiler must not fold into other arithmetic: the 1.1 port rewrites addresses as it finds them. */
+#define GAME(a) __extension__({ u32 g_; __asm__("movl $" #a ",%0" : "=r"(g_)); g_; })
+#define TIMESCALE F32(0x37394C)
+#define SLOW      0.05f
+#define STYLE_STD 1
+
+/* control numbers = indices into the pad state */
+enum { P_LX, P_LY, P_RX, P_RY, P_LT, P_WHITE, P_RT, P_BLACK, P_UP, P_DOWN, P_LEFT, P_RIGHT, P_START, P_X13, P_X14, P_BACK,
+       P_X, P_Y, P_A, P_B, P_L3, P_R3, P_N };
+
+/* ------------------------------------------------------------------------------------------------ calls into the game */
+struct regs { u32 eax, ecx, edx, ebx, esi; };
+u32 gcall(u32 fn, const struct regs *r, const u32 *args, int n);
+__asm__(
+    ".text\n"
+    ".globl gcall\n"                       /* works for callee-pop and caller-pop routines */
+    "gcall:\n"
+    "  push %ebp\n  mov %esp,%ebp\n  push %ebx\n  push %esi\n  push %edi\n  cld\n"
+    "  mov 20(%ebp),%ecx\n  mov 16(%ebp),%esi\n"
+    "1: test %ecx,%ecx\n  jz 2f\n  dec %ecx\n  pushl (%esi,%ecx,4)\n  jmp 1b\n"
+    "2: mov 12(%ebp),%eax\n"
+    "  mov 4(%eax),%ecx\n  mov 8(%eax),%edx\n  mov 12(%eax),%ebx\n  mov 16(%eax),%esi\n  mov (%eax),%eax\n"
+    "  call *8(%ebp)\n"
+    "  lea -12(%ebp),%esp\n  pop %edi\n  pop %esi\n  pop %ebx\n  pop %ebp\n  ret\n"
+);
+
+static u32 call0(u32 fn) { struct regs r = { 0, 0, 0, 0, 0 }; return gcall(fn, &r, 0, 0); }
+static u32 bits(float f) { union { float f; u32 u; } x; x.f = f; return x.u; }
+static u32 ticks(void) { return ((u32 (*)(void))0x19982D)(); }                  /* real milliseconds */
+
+static const u16 *text_get(const char *key)                                     /* TheText.Get */
+{
+    struct regs r = { 0, 0, 0, 0, 0x51F870 };
+    u32 a = (u32)key;
+    return (const u16 *)gcall(0x132FD4, &r, &a, 1);
+}
+
+/* ------------------------------------------------------------------------------------------------ the menu's contents */
+enum { K_FOLDER, K_CHEAT, K_VEHICLES };
+struct item { const char *label; u8 kind, sticky; u16 arg; u32 fn, flag; };
+struct folder { const char *title; const struct item *items; u8 n, parent; };
+
+enum { F_ROOT, F_VEHICLES, F_PLAYER, F_SKINS, F_WEATHER, F_WORLD, F_PEOPLE, F_LIST };
+
+#define DIR(l, to)        { l, K_FOLDER, 0, to, 0, 0 }
+#define VEH(l, type)      { l, K_VEHICLES, 0, type, 0, 0 }
+#define DO(l, fn)         { l, K_CHEAT, 0, 0, fn, 0 }
+#define SW(l, fn, flag)   { l, K_CHEAT, 0, 0, fn, flag }
+#define KEPT(l, fn, flag) { l, K_CHEAT, 1, 0, fn, flag }
+
+static const struct item ROOT[] = {
+    DIR("Vehicles", F_VEHICLES), DIR("Player", F_PLAYER), DIR("Skins", F_SKINS), DIR("Weather", F_WEATHER),
+    DIR("World", F_WORLD), DIR("People", F_PEOPLE),
+};
+static const struct item VEHICLES[] = {                 /* the arg is the game's vehicle type */
+    VEH("Cars", 0), VEH("Bikes", 5), VEH("Boats", 1), VEH("Helicopters", 3), VEH("Planes", 4),
+};
+static const struct item PLAYER[] = {
+    DO("Full health", 0x91C4C), DO("Full armour", 0x922C5), DO("Weapons: set 1", 0x9181E), DO("Weapons: set 2", 0x9198F),
+    DO("Weapons: set 3", 0x91AE7), DO("Wanted level up", 0x922FC), DO("Clear wanted level", 0x92353),
+    DO("Random outfit", 0x920AB), DO("Wasted", 0x92635),
+};
+static const struct item SKINS[] = {                    /* on foot only, as the game has it */
+    DO("Lance Vance", 0x91FE9), DO("Candy Suxxx", 0x91FF5), DO("Ken Rosenberg", 0x92001), DO("Hilary King", 0x9200D),
+    DO("Jezz Torrent", 0x92019), DO("Phil Cassidy", 0x92025), DO("Sonny Forelli", 0x92031), DO("Mercedes", 0x9203D),
+    DO("Love Fist Dick", 0x92049), DO("Ricardo Diaz", 0x92055),
+};
+static const struct item WEATHER[] = {
+    DO("Sunny", 0x92384), DO("Extra sunny", 0x923BB), DO("Cloudy", 0x923F5), DO("Rainy", 0x9242F), DO("Foggy", 0x92469),
+    SW("Fast clock", 0x924A3, 0x3CFC98),
+};
+static const struct item WORLD[] = {
+    DO("Blow up all cars", 0x92061), SW("Flying cars", 0x92510, 0x3CFF5F), SW("Flying boats", 0x92AD2, 0x3CFF65),
+    SW("Cars drive on water", 0x92717, 0x3CFF64), SW("Perfect handling", 0x9254F, 0x3CFF60),
+    SW("Invisible cars", 0x924D1, 0x3CFF5E), SW("Big wheels", 0x9274C, 0x3CFF66), SW("Green lights", 0x92671, 0x3CFBA4),
+    SW("Aggressive drivers", 0x92697, 0x3CFB6C), SW("Pink traffic", 0x926BD, 0x3CFDFD), SW("Black traffic", 0x926EA, 0x3CFDFC),
+    DO("Faster game speed", 0x92241), DO("Slower game speed", 0x92285),
+};
+static const struct item PEOPLE[] = {
+    KEPT("Pedestrians riot", 0x92174, 0), KEPT("People attack you", 0x921BC, 0), KEPT("Pedestrians armed", 0x92202, 0x3CFD47),
+    SW("Women follow you", 0x92B07, 0x3CFD2E), DO("Armed women follow you", 0x925B7),
+};
+#define COUNT(a) (sizeof(a) / sizeof(a[0]))
+static const struct folder FOLDER[] = {
+    [F_ROOT]     = { "CHEATS", ROOT, COUNT(ROOT), F_ROOT },
+    [F_VEHICLES] = { "VEHICLES", VEHICLES, COUNT(VEHICLES), F_ROOT },
+    [F_PLAYER]   = { "PLAYER", PLAYER, COUNT(PLAYER), F_ROOT },
+    [F_SKINS]    = { "SKINS", SKINS, COUNT(SKINS), F_ROOT },
+    [F_WEATHER]  = { "WEATHER", WEATHER, COUNT(WEATHER), F_ROOT },
+    [F_WORLD]    = { "WORLD", WORLD, COUNT(WORLD), F_ROOT },
+    [F_PEOPLE]   = { "PEOPLE", PEOPLE, COUNT(PEOPLE), F_ROOT },
+};
+
+/* ------------------------------------------------------------------------------------------------ state */
+#define VIS      12
+#define LIST_MAX 192
+#define NMODELS  6500
+#define MODEL(i) U32(GAME(0x381AF8) + 4 * (i))
+
+static u8 armed, is_open, hold, placing;
+u8 __attribute__((used)) cal_hold;
+static u8 folder, sel[F_LIST + 1], top[F_LIST + 1], list_type;
+static u16 list[LIST_MAX], nlist;
+static u32 drawn_at, cal_at, note_at, rep_at, prev;
+static const char *note;
+static float saved_scale;
+
+static int recent(u32 at) { return at && ticks() - at < 250u; }
+
+/* ------------------------------------------------------------------------------------------------ vehicles */
+static const u16 *wide(const char *s)
+{
+    static u16 buf[64];
+    int i;
+    for (i = 0; s[i] && i < 63; i++) buf[i] = (u8)s[i];
+    buf[i] = 0;
+    return buf;
+}
+
+/* the name the game would show, or the file's own key where the text is missing (mod pack vehicles) */
+static const u16 *veh_name(int model)
+{
+    const char *key = (const char *)(MODEL(model) + 0x32);
+    const u16 *t = text_get(key);
+    int i;
+    for (i = 0; t && t[i] && i < 40; i++)
+        if (t[i] == ' ' && t[i + 1] == 'm' && t[i + 2] == 'i' && t[i + 3] == 's' && t[i + 4] == 's' && t[i + 5] == 'i') t = 0;
+    return t && t[0] ? t : wide(key);
+}
+
+static int name_less(const u16 *a, int model_b)
+{
+    u16 copy[32];
+    const u16 *b;
+    int i;
+    for (i = 0; a[i] && i < 31; i++) copy[i] = a[i];
+    copy[i] = 0;
+    b = veh_name(model_b);
+    for (i = 0; copy[i] && copy[i] == b[i]; i++) { }
+    return copy[i] < b[i];
+}
+
+static void build_list(int type)
+{
+    u32 first = MODEL(130), vt;
+    int m, i, j;
+    nlist = 0;
+    list_type = (u8)type;
+    if (!first) return;
+    vt = U32(first);                                        /* every vehicle's model info is of one class */
+    for (m = 0; m < NMODELS && nlist < LIST_MAX; m++) {
+        u32 mi = MODEL(m);
+        if (!mi || U32(mi) != vt || U32(mi + 0x3C) != (u32)type) continue;
+        list[nlist++] = (u16)m;
+    }
+    for (i = 1; i < nlist; i++) {                           /* by name */
+        u16 v = list[i];
+        for (j = i; j > 0 && name_less(veh_name(v), list[j - 1]); j--) list[j] = list[j - 1];
+        list[j] = v;
+    }
+}
+
+/* "Hotring Racer 2" for the second of a kind */
+static const u16 *list_label(int k)
+{
+    static u16 buf[48];
+    u16 mine[40];
+    const u16 *s = veh_name(list[k]);
+    int i, j, same = 0;
+    for (i = 0; s[i] && i < 39; i++) mine[i] = s[i];
+    mine[i] = 0;
+    for (j = k - 1; j >= 0; j--) {
+        const u16 *t = veh_name(list[j]);
+        for (i = 0; mine[i] && mine[i] == t[i]; i++) { }
+        if (mine[i] != t[i]) break;
+        same++;
+    }
+    for (i = 0; mine[i]; i++) buf[i] = mine[i];
+    if (same) { buf[i++] = ' '; buf[i++] = (u16)('1' + same); }
+    buf[i] = 0;
+    return buf;
+}
+
+/* ---------------------------------------------------------------- spawning */
+static int find_node(const float *at)                       /* the built-in vehicle cheat's road search */
+{
+    u32 a[8] = { bits(at[0]), bits(at[1]), bits(at[2]), bits(100.0f), 0, 0, 0, 0 };
+    struct regs r = { 0, 0, 0x3DF720, 0, 0 };
+    return (int)gcall(0x4F354, &r, a, 8);
+}
+
+/* FindGroundZFor3DCoord: from z downwards; returns found */
+static int ground(float x, float y, float z, float *out)
+{
+    volatile u8 found = 0;
+    u8 *pf = (u8 *)&found;
+    u32 ry = bits(y), rz = bits(z);
+    float g;
+    __asm__ volatile("movss %1,%%xmm0\n pushl %3\n pushl %2\n movl $0xAD745,%%eax\n call *%%eax\n add $8,%%esp\n"
+                     " movss %%xmm0,%0"
+                     : "=m"(g) : "m"(x), "r"(ry), "r"(rz), "S"(pf) : "eax", "ecx", "edx", "memory", "cc");
+    *out = g;
+    return found != 0;
+}
+
+static int water_at(float x, float y, float *level)
+{
+    int xi = (int)((x + 2448.0f) * 0.03125f), yi = (int)((y + 2048.0f) * 0.03125f);
+    u8 v;
+    if (x + 2448.0f < 0.0f || y + 2048.0f < 0.0f || xi > 127 || yi > 127) return 0;
+    v = U8(GAME(0x3C7C98) + xi * 128 + yi);
+    if (v >= 48) return 0;                                  /* 0x80 = dry */
+    *level = F32(GAME(0x3CCC98) + 4 * v);
+    return 1;
+}
+
+/* open water: in the water grid, and nothing solid standing above the surface, here or a few metres round */
+static int open_water(float x, float y, float *level)
+{
+    static const signed char at[5][2] = { { 0, 0 }, { 6, 0 }, { -6, 0 }, { 0, 6 }, { 0, -6 } };
+    int i;
+    for (i = 0; i < 5; i++) {
+        float l, g;
+        if (!water_at(x + at[i][0], y + at[i][1], &l)) return 0;
+        u8 hit = (u8)ground(x + at[i][0], y + at[i][1], 900.0f, &g);
+        if (hit && g > l - 0.5f) return 0;
+        if (!i) *level = l;
+    }
+    return 1;
+}
+
+static const float DIRS[16][2] = {
+    { 1.0f, 0.0f }, { 0.924f, 0.383f }, { 0.707f, 0.707f }, { 0.383f, 0.924f }, { 0.0f, 1.0f }, { -0.383f, 0.924f },
+    { -0.707f, 0.707f }, { -0.924f, 0.383f }, { -1.0f, 0.0f }, { -0.924f, -0.383f }, { -0.707f, -0.707f },
+    { -0.383f, -0.924f }, { 0.0f, -1.0f }, { 0.383f, -0.924f }, { 0.707f, -0.707f }, { 0.924f, -0.383f },
+};
+
+static int find_water(const float *me, const float *fwd, float *out)
+{
+    int r, k, best = -1;
+    float d, bd = -9.0f;
+    for (r = 14; r <= 70; r += 8) {
+        for (k = 0; k < 16; k++) {                          /* the most forward-facing spot of the nearest ring */
+            float x = me[0] + DIRS[k][0] * (float)r, y = me[1] + DIRS[k][1] * (float)r, level;
+            d = DIRS[k][0] * fwd[0] + DIRS[k][1] * fwd[1];
+            if (d <= bd || !open_water(x, y, &level)) continue;
+            bd = d; best = k;
+            out[0] = x; out[1] = y; out[2] = level + 1.0f;
+        }
+        if (best >= 0) return 1;
+    }
+    return 0;
+}
+
+static void say(const char *s) { note = s; note_at = ticks(); }
+
+static void spawn(int model)
+{
+    u32 ped = U32(GAME(0x2CA200) + U8(0x373B2C) * 0x170), ent, veh, mi = MODEL(model), type, args[2];
+    u8 *info = (u8 *)(GAME(0x39BEB0) + model * 20), flags;
+    float me[3], fwd[2], pos[3];
+    struct regs r = { 0, 0, 0, 0, 0 };
+    int i, node = -1;
+    if (!ped || !mi) return;
+    ent = U8(ped + 0x3AC) && U32(ped + 0x3A8) ? U32(ped + 0x3A8) : ped;
+    for (i = 0; i < 3; i++) me[i] = F32(ent + 0x34 + 4 * i);
+    fwd[0] = F32(ent + 0x14); fwd[1] = F32(ent + 0x18);
+    type = U32(mi + 0x3C);
+
+    flags = info[1];
+    args[0] = (u32)model; args[1] = 1;
+    gcall(0x126D8D, &r, args, 2);                           /* RequestModel, keep */
+    args[0] = 0;
+    gcall(0x128BFA, &r, args, 1);                           /* LoadAllRequestedModels */
+    if (info[0] != 1) { say("That vehicle could not be loaded"); return; }
+    if (!(flags & 1)) {                                     /* let it be unloaded again later */
+        r.eax = (u32)model; gcall(0x128F59, &r, 0, 0);
+        r.eax = (u32)model; gcall(0x128FC3, &r, 0, 0);
+    }
+
+    if (type == 1) {
+        if (!find_water(me, fwd, pos)) { say("No water nearby"); return; }
+    } else {
+        float near_[3];
+        near_[0] = me[0] + fwd[0] * 10.0f; near_[1] = me[1] + fwd[1] * 10.0f; near_[2] = me[2];
+        node = find_node(near_);
+        if (node < 0) { say("No road nearby"); return; }
+        {
+            const volatile s16 *n = (const volatile s16 *)(GAME(0x3DF724) + node * 20);
+            pos[0] = (float)n[0] * 0.125f;
+            pos[1] = (float)n[1] * 0.125f;
+            pos[2] = (float)n[2] * 0.125f + (type == 5 ? 1.5f : 4.0f);
+        }
+    }
+
+    r.eax = 0; r.ecx = U32(0x3CFCC0);
+    veh = gcall(0x154AAA, &r, 0, 0);                        /* a place in the vehicle pool */
+    if (!veh) { say("Too many vehicles around"); return; }
+    if (type == 5 || type == 1) {
+        r.eax = (u32)model; r.ebx = veh; r.ecx = 0; args[0] = 1;
+        veh = gcall(type == 5 ? 0x14456D : 0x15A0BC, &r, args, 1);
+    } else {
+        r.eax = veh; r.ecx = 0; args[0] = (u32)model; args[1] = 1;
+        veh = gcall(0x133180, &r, args, 2);
+    }
+    if (!veh) return;
+    for (i = 0; i < 3; i++) F32(veh + 0x34 + 4 * i) = pos[i];
+    U32(veh + 0x50) = (U32(veh + 0x50) & 0xFFFFFF27u) | 0x20u;      /* abandoned */
+    U32(veh + 0x230) = 1;                                           /* unlocked */
+    r.eax = veh; r.ebx = 0; gcall(0xAA2BB, &r, 0, 0);               /* CWorld::Add */
+    I32(0x371090) += 1000;                                          /* counted as a cheat, like the game's own */
+    U8(0x3CFCB1) = 1;
+}
+
+/* ------------------------------------------------------------------------------------------------ input */
+static int rows(void) { return folder == F_LIST ? nlist : FOLDER[folder].n; }
+
+static void open_menu(void)
+{
+    is_open = 1;
+    saved_scale = TIMESCALE;
+    TIMESCALE = SLOW;
+    note = 0;
+}
+
+static void close_menu(void)
+{
+    if (!is_open) return;
+    is_open = 0;
+    hold = 1;
+    if (TIMESCALE == SLOW) TIMESCALE = saved_scale;
+}
+
+/* A cutscene or scripted scene (the game's black-bar flag, set even when Crystal's bars are off) plays at full speed:
+ * the menu shuts and a working adrenaline pill is ended, as CPlayerPed::ClearAdrenaline does it.  Missions otherwise
+ * carry on as normal, menu included. */
+#define CUTSCENE  U8(0x43F43D)
+
+static void cutscene_guard(void)
+{
+    u32 ped;
+    if (!CUTSCENE) return;
+    close_menu();
+    ped = U32(GAME(0x2CA200) + U8(0x373B2C) * 0x170);
+    if (ped && U8(ped + 0x63B) && U32(ped + 0x634)) {
+        U32(ped + 0x634) = 0;
+        TIMESCALE = 1.0f;
+    }
+}
+
+static void run_cheat(u32 fn)
+{
+    TIMESCALE = saved_scale;                                /* the speed cheats work on the real value */
+    call0(fn);
+    saved_scale = TIMESCALE;
+    TIMESCALE = SLOW;
+}
+
+static void move(int by, int wrap)
+{
+    int n = rows(), s = sel[folder] + by;
+    if (!n) return;
+    if (s < 0) s = wrap ? n - 1 : 0;
+    if (s >= n) s = wrap ? 0 : n - 1;
+    sel[folder] = (u8)s;
+    if (s < top[folder]) top[folder] = (u8)s;
+    if (s >= top[folder] + VIS) top[folder] = (u8)(s - VIS + 1);
+}
+
+static void activate(void)
+{
+    const struct item *it;
+    if (!rows()) return;
+    if (folder == F_LIST) { spawn(list[sel[F_LIST]]); return; }
+    it = &FOLDER[folder].items[sel[folder]];
+    if (it->kind == K_FOLDER) folder = (u8)it->arg;
+    else if (it->kind == K_VEHICLES) {
+        if (list_type != it->arg) sel[F_LIST] = top[F_LIST] = 0;
+        build_list(it->arg);
+        folder = F_LIST;
+        move(0, 0);
+    } else run_cheat(it->fn);
+}
+
+enum { M_UP = 1, M_DOWN = 2, M_LEFT = 4, M_RIGHT = 8, M_A = 16, M_B = 32, M_X = 64, M_Y = 128, M_LT = 256, M_RT = 512 };
+
+/* what was just pressed; directions and triggers repeat while held */
+static u32 presses(const volatile s16 *p)
+{
+    u32 now = 0, hit, t = ticks(), rep = M_UP | M_DOWN | M_LEFT | M_RIGHT | M_LT | M_RT;
+    if (p[P_UP] || p[P_LY] < -64) now |= M_UP;
+    if (p[P_DOWN] || p[P_LY] > 64) now |= M_DOWN;
+    if (p[P_LEFT] || p[P_LX] < -64) now |= M_LEFT;
+    if (p[P_RIGHT] || p[P_LX] > 64) now |= M_RIGHT;
+    if (p[P_A] > 40) now |= M_A;
+    if (p[P_B] > 40) now |= M_B;
+    if (p[P_X] > 40) now |= M_X;
+    if (p[P_Y] > 40) now |= M_Y;
+    if (p[P_LT] > 40) now |= M_LT;
+    if (p[P_RT] > 40) now |= M_RT;
+    hit = now & ~prev;
+    if (hit & rep) rep_at = t + 350;
+    else if ((now & rep) && (int)(t - rep_at) >= 0) { hit |= now & rep; rep_at = t + 90; }
+    prev = now;
+    return hit;
+}
+
+static void place_step(u32 hit, const volatile s16 *p)
+{
+    int size = CH_SIZE ? CH_SIZE : 100, x = CH_X, y = CH_Y;
+    (void)p;
+    if (hit & M_LEFT) x--;
+    if (hit & M_RIGHT) x++;
+    if (hit & M_UP) y--;
+    if (hit & M_DOWN) y++;
+    if (hit & M_LT) size -= 5;
+    if (hit & M_RT) size += 5;
+    if (hit & M_X) { x = y = 0; size = 100; }
+    CH_X = (signed char)(x < -10 ? -10 : x > 80 ? 80 : x);
+    CH_Y = (signed char)(y < -30 ? -30 : y > 60 ? 60 : y);
+    CH_SIZE = (u8)(size < 60 ? 60 : size > 160 ? 160 : size);
+}
+
+void __attribute__((used)) cheat_pad(u32 pad)
+{
+    volatile s16 *p = (volatile s16 *)(pad + 0x18);
+    int l3, r3, i, playing, calib, paused;
+    u32 hit, ped;
+    if (pad != GAME(0x441058)) return;
+    l3 = p[P_L3] != 0; r3 = p[P_R3] != 0;
+    if (!l3 && !r3) armed = 1;                              /* one toggle per click of the pair */
+    calib = recent(cal_at);
+    paused = U8(0x373924) | U8(0x373925);
+    playing = 0;
+    if (recent(drawn_at) && !paused && !*(volatile s16 *)(pad + 0x7C)) {
+        ped = U32(GAME(0x2CA200) + U8(0x373B2C) * 0x170);
+        playing = ped != 0 && !CUTSCENE;
+    }
+
+    if (is_open && (!playing || !CH_ON)) close_menu();
+    if (placing && (!calib || !CH_ON)) placing = 0;
+
+    if (CH_ON && playing && !calib && l3 && r3 && armed) {
+        armed = 0;
+        if (is_open) close_menu();
+        else { open_menu(); presses(p); }                   /* whatever is already held does not count */
+    } else if (is_open) {
+        hit = presses(p);
+        if (hit & M_UP) move(-1, 1);
+        if (hit & M_DOWN) move(1, 1);
+        if (hit & (M_LEFT | M_LT)) move(-VIS + 1, 0);
+        if (hit & (M_RIGHT | M_RT)) move(VIS - 1, 0);
+        if (hit & M_B) folder = folder == F_LIST ? F_VEHICLES : FOLDER[folder].parent;
+        if (hit & M_A) activate();
+    } else if (calib && CH_ON) {
+        hit = presses(p);
+        if (!placing) {
+            if (hit & M_Y) placing = 1;
+        } else if (hit & (M_B | M_Y)) {
+            placing = 0;
+            ((int (*)(void))SAVE_FN)();
+        } else place_step(hit, p);
+    } else prev = 0;
+
+    if (placing) cal_hold = 1;
+    if (is_open || hold || cal_hold) {                      /* the game sees nothing until the buttons are let go */
+        int any = 0;
+        for (i = P_LT; i < P_N; i++) any |= p[i];
+        for (i = 0; i < P_N; i++) p[i] = 0;
+        if (!any && !is_open) { hold = 0; if (!placing) cal_hold = 0; }
+    }
+}
+
+/* ------------------------------------------------------------------------------------------------ drawing */
+struct col { u8 r, g, b, a; };
+
+static void box(float x1, float y1, float x2, float y2, u32 rgba)
+{
+    float rect[4] = { x1, y2, x2, y1 };
+    u32 c = rgba, a = (u32)rect, d = (u32)&c;
+    __asm__ volatile("call *%2" : "+a"(a), "+c"(d) : "r"(0x1259D5u) : "edx", "memory", "cc");
+}
+#define RGBA(r, g, b, a) ((u32)(r) | (u32)(g) << 8 | (u32)(b) << 16 | (u32)(a) << 24)
+#define WHITE RGBA(255, 255, 255, 255)
+#define SOFT  RGBA(196, 184, 214, 255)
+#define DIM   RGBA(120, 112, 138, 255)
+#define GREEN RGBA(122, 224, 88, 255)
+#define PINK  RGBA(255, 105, 180, 255)
+
+static float ux, uy;                                        /* screen pixels per menu unit */
+
+enum { T_LEFT, T_CENTRE, T_RIGHT };
+static void text(float x, float y, float size, u32 rgba, int align, const u16 *s)
+{
+    u32 a, fn = 0x113D9F, px = bits(x), py = bits(y);
+    F32(0x5185EC) = 0.56f * size * ux;
+    F32(0x5185F0) = 0.90f * size * uy;
+    U32(0x5185E8) = rgba;
+    U8(0x518600) = 0; U8(0x518601) = align == T_CENTRE; U8(0x518602) = align == T_RIGHT;
+    a = (u32)s;
+    __asm__ volatile("pushl %3\n pushl %2\n call *%1\n add $8,%%esp" : "+a"(a) : "r"(fn), "m"(px), "m"(py)
+                     : "ecx", "edx", "memory", "cc");
+}
+
+static void line(float x, float y, float size, u32 rgba, int align, const char *s)
+{
+    text(x, y, size, rgba, align, wide(s));
+}
+
+static void draw_panel(int demo)
+{
+    float W = (float)I32(0x2C090C), H = (float)I32(0x2C0908), squeeze, unit, w, h, x, y, rowh, headh, footh, pad;
+    u32 keep[22], f = demo ? F_ROOT : folder;
+    volatile u32 *font = (volatile u32 *)GAME(0x5185E8);              /* the game's text settings */
+    int i, n, first, s;
+    squeeze = F32(0x5D4438) != 0.0f ? F32(0x5D4438) : F32(0x52A8EC);
+    if (!(squeeze > 0.1f)) squeeze = 1.0f;
+    unit = H / 480.0f * (float)(CH_SIZE ? CH_SIZE : 100) * 0.01f;
+    uy = unit; ux = unit / squeeze;
+    rowh = 19.0f * uy; headh = 26.0f * uy; footh = 20.0f * uy; pad = 8.0f * ux;
+    w = 244.0f * ux; h = headh + (float)VIS * rowh + footh;
+    x = 30.0f * H / 480.0f / squeeze + (float)CH_X * W * 0.01f;
+    y = 88.0f * H / 480.0f + (float)CH_Y * H * 0.01f;
+    if (x > W - w) x = W - w;
+    if (y > H - h) y = H - h;
+    if (x < 0.0f) x = 0.0f;
+    if (y < 0.0f) y = 0.0f;
+
+    for (i = 0; i < 22; i++) keep[i] = font[i];                      /* put back after */
+    U8(0x518603) = 0; U8(0x518604) = 0; U8(0x518605) = 1;
+    F32(0x5185F4) = 0.0f; F32(0x51860C) = 255.0f;
+    F32(0x518614) = W * 2.0f; F32(0x518618) = W * 2.0f; F32(0x51861C) = 0.0f;
+    U16(0x518620) = STYLE_STD; U8(0x518622) = 0;
+    U16(0x518628) = 0;
+
+    n = demo ? (int)FOLDER[F_ROOT].n : rows();
+    s = demo ? 0 : sel[f];
+    first = demo ? 0 : top[f];
+
+    box(x, y, x + w, y + h, RGBA(14, 8, 24, 218));
+    box(x, y, x + w, y + headh, RGBA(214, 52, 138, 238));
+    box(x, y + headh, x + w, y + headh + 1.5f * uy, RGBA(255, 170, 214, 255));
+    box(x, y + h - footh, x + w, y + h - footh + 1.0f * uy, RGBA(120, 90, 150, 200));
+    if (n) box(x, y + headh + (float)(s - first) * rowh + 1.0f * uy, x + w, y + headh + (float)(s - first + 1) * rowh,
+               RGBA(255, 92, 172, 122));
+    if (n > VIS) {
+        float track = (float)VIS * rowh, at = y + headh + track * (float)first / (float)n;
+        box(x + w - 3.0f * ux, y + headh, x + w, y + headh + track, RGBA(80, 64, 104, 220));
+        box(x + w - 3.0f * ux, at, x + w, at + track * (float)VIS / (float)n, PINK);
+    }
+
+    line(x + pad, y + 3.0f * uy, 1.15f, WHITE, T_LEFT,
+         f != F_LIST ? FOLDER[f].title : list_type == 0 ? "CARS" : list_type == 5 ? "BIKES" : list_type == 1 ? "BOATS"
+         : list_type == 3 ? "HELICOPTERS" : "PLANES");
+    for (i = 0; i < VIS && first + i < n; i++) {
+        float ty = y + headh + (float)i * rowh + 2.5f * uy;
+        int on = first + i == s;
+        u32 c = on ? WHITE : SOFT;
+        if (f == F_LIST) {
+            text(x + pad, ty, 0.82f, c, T_LEFT, list_label(first + i));
+            continue;
+        }
+        const struct item *it = &FOLDER[f].items[first + i];
+        line(x + pad, ty, 0.82f, c, T_LEFT, it->label);
+        if (it->kind != K_CHEAT) line(x + w - pad, ty, 0.82f, c, T_RIGHT, ">");
+        else if (it->flag) {
+            if (U8(it->flag)) line(x + w - pad, ty, 0.72f, GREEN, T_RIGHT, "ON");
+            else line(x + w - pad, ty, 0.72f, DIM, T_RIGHT, "OFF");
+        }
+        if (it->kind == K_CHEAT && it->sticky)
+            line(x + w - pad - 34.0f * ux, ty, 0.72f, PINK, T_RIGHT, "SAVES");
+    }
+    if (!n) line(x + pad, y + headh + 2.5f * uy, 0.82f, SOFT, T_LEFT, "Nothing here");
+
+    {
+        float ty = y + h - footh + 4.0f * uy;
+        if (demo) line(x + pad, ty, 0.66f, SOFT, T_LEFT, placing ? "LT/RT size   X reset   B done" : "Y to move and size");
+        else if (note && ticks() - note_at < 2500u) line(x + pad, ty, 0.70f, PINK, T_LEFT, note);
+        else if (f == F_PEOPLE) line(x + pad, ty, 0.66f, SOFT, T_LEFT, "SAVES: stays in your save game");
+        else line(x + pad, ty, 0.66f, SOFT, T_LEFT, "A select   B back   L3+R3 close");
+    }
+    call0(0x113705);                                        /* CFont::DrawFonts */
+    for (i = 0; i < 22; i++) font[i] = keep[i];
+}
+
+void __attribute__((used)) cheat_draw(void)
+{
+    drawn_at = ticks();
+    cutscene_guard();                                       /* after the game's own logic, before time next advances */
+    if (!is_open) return;
+    if (TIMESCALE != SLOW) {                                /* the pill writes its speed every frame: keep it for later */
+        saved_scale = TIMESCALE;
+        TIMESCALE = SLOW;
+    }
+    draw_panel(0);
+}
+
+/* over the screen calibration screen: a sample of the menu where it will open */
+void __attribute__((used)) cheat_cal_draw(const u32 *state)
+{
+    if (!CH_ON || !state || *state != 2) return;
+    cal_at = ticks();
+    draw_panel(1);
+}
+
+/* ------------------------------------------------------------------------------------------------ CrystalHD.ini */
+void __attribute__((used)) cheat_ini_reset(void) { CH_ON = 0; CH_X = 0; CH_Y = 0; CH_SIZE = 100; }
+
+static void put_signed(char *o, int v)
+{
+    int m = v < 0 ? -v : v;
+    o[0] = v < 0 ? '-' : '+';
+    o[1] = (char)('0' + m / 10);
+    o[2] = (char)('0' + m % 10);
+}
+
+/* at[]: where the four values sit in the section being written */
+void __attribute__((used)) cheat_ini_write(char *buf, const u16 *at)
+{
+    int size = CH_SIZE ? CH_SIZE : 100;
+    buf[at[0]] = CH_ON ? '1' : '0';
+    put_signed(buf + at[1], CH_X);
+    put_signed(buf + at[2], CH_Y);
+    buf[at[3]] = (char)('0' + size / 100);
+    buf[at[3] + 1] = (char)('0' + size / 10 % 10);
+    buf[at[3] + 2] = (char)('0' + size % 10);
+}
+
+static int number(const char *s, const char *end, const char *key, int lo, int hi, int *out)
+{
+    int neg = 0, v = 0, digits = 0;
+    while (*key && s < end && *s == *key) { key++; s++; }
+    if (*key) return 0;
+    while (s < end && *s == ' ') s++;
+    if (s < end && (*s == '+' || *s == '-')) neg = *s++ == '-';
+    while (s < end && *s >= '0' && *s <= '9' && digits < 4) { v = v * 10 + (*s++ - '0'); digits++; }
+    if (!digits || (s < end && *s != ' ' && *s != '\r' && *s != ';')) return 0;
+    if (neg) v = -v;
+    if (v < lo || v > hi) return 0;
+    *out = v;
+    return 1;
+}
+
+void __attribute__((used)) cheat_ini_line(const char *s, const char *end)
+{
+    int v;
+    if (number(s, end, "CheatMenu=", 0, 1, &v)) CH_ON = (u8)v;
+    if (number(s, end, "CheatMenuX=", -10, 80, &v)) CH_X = (signed char)v;
+    if (number(s, end, "CheatMenuY=", -30, 60, &v)) CH_Y = (signed char)v;
+    if (number(s, end, "CheatMenuSize=", 60, 160, &v)) CH_SIZE = (u8)v;
+}
+
+/* ------------------------------------------------------------------------------------------------ glue */
+#define SAVE    "  pushfl\n  pushal\n  subl $236, %esp\n  fnsave (%esp)\n  cld\n" \
+                "  movups %xmm0, 108(%esp)\n  movups %xmm1, 124(%esp)\n  movups %xmm2, 140(%esp)\n  movups %xmm3, 156(%esp)\n" \
+                "  movups %xmm4, 172(%esp)\n  movups %xmm5, 188(%esp)\n  movups %xmm6, 204(%esp)\n  movups %xmm7, 220(%esp)\n"
+#define RESTORE "  movups 108(%esp), %xmm0\n  movups 124(%esp), %xmm1\n  movups 140(%esp), %xmm2\n  movups 156(%esp), %xmm3\n" \
+                "  movups 172(%esp), %xmm4\n  movups 188(%esp), %xmm5\n  movups 204(%esp), %xmm6\n  movups 220(%esp), %xmm7\n" \
+                "  frstor (%esp)\n  addl $236, %esp\n  popal\n  popfl\n"
+#define STR2(x) #x
+#define STR(x)  STR2(x)
+
+__asm__(
+    ".section .entry,\"ax\"\n"
+    "  jmp cheat_ini_write\n"           /* 0 */
+    "  jmp cheat_ini_line\n"            /* 1 */
+    "  jmp cheat_ini_reset\n"           /* 2 */
+    ".text\n"
+    ".globl cheat_pad_entry\n"          /* in front of ctl_pad at 0x93B96 (ebx = the pad) */
+    "cheat_pad_entry:\n"
+    SAVE
+    "  pushl %ebx\n  call cheat_pad\n  addl $4, %esp\n"
+    RESTORE
+    "  pushl $" STR(CTL_PAD) "\n  ret\n"
+    ".globl cheat_draw_entry\n"         /* replaces: call 0x113705 at the end of the 2D pass (0x8F85E) */
+    "cheat_draw_entry:\n"
+    "  movl $0x113705, %eax\n  call *%eax\n"
+    SAVE
+    "  call cheat_draw\n"
+    RESTORE
+    "  ret\n"
+    ".globl cheat_popup_entry\n"        /* the stock popup drawing (state, font), calibration screen included */
+    "cheat_popup_entry:\n"
+    "  push %ebp\n  mov %esp,%ebp\n  pushl 12(%ebp)\n  pushl 8(%ebp)\n  movl $0x5DCCEA, %eax\n  call *%eax\n"
+    "  mov %ebp,%esp\n  pop %ebp\n"
+    SAVE
+    "  pushl 276(%esp)\n  call cheat_cal_draw\n  addl $4, %esp\n"    /* 236 + 32 + 4 flags, + 4 return address */
+    RESTORE
+    "  ret\n"
+    ".globl cheat_cal_input\n"          /* replaces: call 0x5E5B7E (state, event) while placing the menu */
+    "cheat_cal_input:\n"
+    "  cmpb $0, cal_hold\n  je 1f\n  movl $1, %eax\n  ret\n"
+    "1: movl $0x5E5B7E, %eax\n  jmp *%eax\n"
+);

@@ -14,7 +14,7 @@ def ini(c):
     f = bytes(c.e.fileb)
     return tuple(int(re.search(rb'\n' + k + rb'=(\d)\r', f).group(1)) for k in (b'Trails', b'TrailsLighting', b'TrailsColour', b'TrailsBlur'))
 def put(c, row, on):
-    c.goto(1, 2 + row); c.press(2 if on else 3)          # radio "On" is the left button
+    c.goto(1, 2 + row); c.press(3 if on else 2)          # radio "On" is the right button (P92)
 def reboot(c): c.press(5); c.resume(); c.powercycle(); c.open()
 def stock_toggle(c): c.e.call(0x185542, max_ins=10**6, edx=0x5A4B68); c.open()
 
@@ -50,6 +50,6 @@ check('a value typed into the file is used', vals(c) == (1, 1, 0, 1), vals(c))
 e = M.boot(xbe, M.default_ini(xbe)); e.uc.mem_write(0x2E5AC, b'\xc2\x04\x00'); e.w8(0x2C5258, 1); e.ini = None
 def state(): return (e.r8(0x2C5258), e.r8(0x5A4BF1), e.r8(0x600F40) & 16, e.r8(0x600F54), e.r8(0x600F55), e.r8(0x600F56))
 e.w8(0x600F40, e.r8(0x600F40) | 16); e.w8(0x5A4BF1, 1); before = state()
-e.w8(M.TAB, 1); e.w8(M.SEL, 4); e.call(0x5D8617, args=(ST, 3), stop=[0x5DAA0F], max_ins=2000000)
+e.w8(M.TAB, 1); e.w8(M.SEL, 4); e.call(0x5D8617, args=(ST, 2), stop=[0x5DAA0F], max_ins=2000000)
 check('failed save: nothing changes and it says so', state() == before and e.r8(M.FAIL_) == 1, (before, state(), e.r8(M.FAIL_)))
 print('ALL PASS', n_ok)
