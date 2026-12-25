@@ -5,7 +5,7 @@ Crystal Edition is a patch for the original Xbox version of *Grand Theft Auto: V
 <p align="center"><img src="docs/images/hero.svg" alt="Crystal Edition" width="100%"></p>
 
 > [!NOTE]
-> Crystal Edition is still in development. The current build is **P103**.
+> Crystal Edition is still in development. The current release is **v1.0**.
 
 ## Features
 This patch adds the following to the game:
@@ -21,8 +21,9 @@ This patch adds the following to the game:
 - Mod Hub, for switching between mod packs.
 - Extra streaming memory on consoles with 128MB of RAM.
 - Saves that move between version 1.0 and 1.1.
+- A fix for the stray dot before a capital **M**, a bug in the game's own font data.
 
-Every setting is in the **Crystal Config** menu, and can also be edited in `E:\TDATA\5454000F\CrystalHD.ini`. The [full manual](CRYSTAL-EDITION.md) covers each one.
+Every setting is in the **Crystal Config** menu, and can also be edited in `E:\TDATA\5454000F\CrystalHD.ini`.
 
 <p align="center"><img src="docs/images/panorama.svg" alt="Vice City panorama" width="100%"></p>
 
@@ -37,9 +38,49 @@ New art for the radar ring and north marker, player arrow, crosshair, weapon and
 <p align="center"><img src="docs/images/hud.svg" alt="Stock and Crystal HUD" width="100%"></p>
 
 #### Camera and Controls
-Orbit freely with the right stick, set how fast it turns and how closely it follows, and widen the view up to 90. The over-the-shoulder aiming view is experimental and off by default. Any button on foot, in a vehicle or in an aircraft can be remapped.
+Orbit freely with the right stick, set how fast it turns and how closely it follows, and widen the view up to 90. Pull back on foot and you keep running towards the camera while it swings round behind you. The over-the-shoulder aiming view is experimental and off by default. Any button on foot, in a vehicle or in an aircraft can be remapped.
 
 <p align="center"><img src="docs/images/camera.svg" alt="Modern camera" width="100%"></p>
+
+To remap, open the **Controls** tab, pick On Foot, Vehicle or Aircraft, press **A** on an action and then the new button. If another action in that list already uses it, the two swap. **Reset to Default** restores all three lists. Sticks and Start can't be reassigned.
+
+<details>
+<summary><b>Every remappable action, with its button on the Standard layout</b></summary>
+
+| On Foot | Button |
+|---|---|
+| Fire / attack | RT |
+| Aim / target, Answer phone | LT |
+| Sprint, Sniper zoom out | A |
+| Jump, Sniper zoom in | X |
+| Enter / exit vehicle | Y |
+| Crouch | Left stick click |
+| Next / previous weapon | D-pad right / left |
+| Pick up / Holster weapon | D-pad up / down |
+| Change camera | White |
+| Camera behind you | Black |
+| Look behind | Right stick click |
+
+| Vehicle | Button |
+|---|---|
+| Accelerate / Brake and reverse | RT / LT |
+| Handbrake | B |
+| Side mission | X |
+| Radio station, Bike wheelie view | Black |
+| Horn | Left stick click |
+| Drive-by, Tank and firetruck fire | Right stick click |
+
+| Aircraft | Button |
+|---|---|
+| Throttle up / down | RT / LT |
+| Rockets | B |
+| Side mission | X |
+| Radio station | Black |
+| Guns | Right stick click |
+
+In the ini these live under `[Controls]`. Use `Default`, `A`, `B`, `X`, `Y`, `Black`, `White`, `LT`, `RT`, `Up`, `Down`, `Left`, `Right`, `LS`, `RS` or `Back`.
+
+</details>
 
 #### A Busier, Deeper City
 Push render distance to 180%, pedestrians to 200% and traffic to 150%. All three start at the stock values.
@@ -61,8 +102,49 @@ One tabbed menu, reached from the pause menu's Display page.
 
 <p align="center"><img src="docs/images/menu.svg" alt="Crystal Config" width="100%"></p>
 
+**Up / Down** moves, **Left / Right** changes a value, **A** selects, **LT / RT** switches tab and **B** goes back. Options marked **\*** apply after a restart. **Mod Hub** and **Restart Game** are at the bottom of every tab but Controls.
+
+<details>
+<summary><b>Every setting and its default</b></summary>
+
+| Tab | Setting | Choices | Starts as |
+|---|---|---|---|
+| Screen | Screen Calibration | opens the calibration screen |  |
+| Screen | Resolution \* | Auto 720p, Auto SD | Auto 720p |
+| Screen | Brightness | slider |  |
+| Screen | HUD, Subtitles | Off, On | On |
+| Screen | Radar | Off, Blips, Map+Blips | Map+Blips |
+| Screen | Cutscene Bars | Off, Original, Adaptive | Adaptive |
+| Graphics | Frame Rate \* | 30, 60 FPS | 60 FPS |
+| Graphics | Anti-Aliasing \* | Off, On | Off |
+| Graphics | Rich Lighting, Colour Boost, Motion Blur | Off, On | On |
+| World | Render Distance | 100% to 180% | 100% |
+| World | Ped Density | 50% to 200% | 100% |
+| World | Traffic Density | 50% to 150% | 100% |
+| World | Cheat Menu | Off, On | Off |
+| Camera | Camera Mode | Vanilla, Modern | Modern |
+| Camera | Shoulder Camera (experimental) | Off, On | Off |
+| Camera | Camera Speed | 0.3x to 2.7x | 1.0x |
+| Camera | Camera Follow | 1 (loose) to 10 (tight) | 6 |
+| Camera | FOV | 70 to 90 | 70 |
+| Controls | Deadzone Fix | Off, On | On |
+
+</details>
+
 #### Mod Hub
-Put each pack in its own folder under `modpacks`, pick it in Mod Hub and restart. Packs keep their own saves. No packs are included.
+Switch between mod packs from inside the game. No packs are included.
+
+1. Make a `modpacks` folder next to `default.xbe`. On an original Xbox hard drive, **Mod Hub** can make it for you.
+2. Give each pack its own folder, with files at the same paths as in the game. Use plain names.
+3. Open **Mod Hub**, pick a pack and press **A**.
+4. Choose **Restart Game**.
+
+- A pack lasts for one session. **Restart Game** keeps it loaded; after powering off or returning to the dashboard, you're back in Vanilla.
+- Any file in the pack replaces the game file at the same path, and new files load too.
+- Ship `.img` and `.dir` archives as matched pairs.
+- Each pack keeps its own saves, under `E:\UDATA\5454000F\CrystalMods\`. Vanilla keeps your normal saves.
+- A pack's own `default.xbe` is ignored, so changes made only inside it are not carried over.
+- Only use packs you trust, with Xbox-compatible scripts.
 
 <p align="center"><img src="docs/images/modhub.svg" alt="Mod Hub" width="100%"></p>
 
@@ -80,6 +162,7 @@ Crystal Edition does not work on the Xbox 360. The reason is currently unknown.
 
 ## Hardware Requirements
 - A soft or hard modded original Xbox. No hardware mods are required.
+- A complete, good copy of the game. Crystal reads your game files directly and does not use `GTA_VC.CAP.Final` or the Z: cache.
 - For 720p: a component or HD cable or adapter, with 720p enabled on the console.
 - A 128MB RAM upgrade is optional. It is used when present and needs a BIOS that supports it.
 
@@ -102,6 +185,16 @@ Crystal Edition does not work on the Xbox 360. The reason is currently unknown.
 
 Running from a disc image? Patch the XBE before building the image, and add the `modpacks` folder to it yourself.
 
+## Troubleshooting
+| Problem | Try |
+|---|---|
+| Dirty disc error | Check your game files are complete and undamaged. `E:\TDATA\5454000F\CrystalDisc.txt` records some fatal errors and may name the file. It is not cleared by a good start |
+| Game only ran with `GTA_VC.CAP.Final` on stock | Some loose files are probably bad. Recopy the game |
+| Stuck on 480p | Check the cable and dashboard video settings, and that Resolution is Auto 720p |
+| Settings act strangely | Delete `CrystalHD.ini` and start again |
+| Mod pack misbehaves | Switch to Vanilla. If that is fine, the problem is in the pack |
+| Can't create the `modpacks` folder | Disc images are read only: add the folder to the image |
+
 ## FAQ
 **Q**: Which patch do I need? \
 **A**: Check the title ID of your `default.xbe` with https://jayxbox.com/Misc/XBE-Analyzer.php against the table.
@@ -110,7 +203,7 @@ Running from a disc image? Patch the XBE before building the image, and add the 
 **A**: Saves stay in the game's own format, so the stock game can still read them. On the Load and Save screens, **White** switches between the `5454000F` and `54540073` lists, and each save shows its version.
 
 **Q**: Where are the settings kept? \
-**A**: In `E:\TDATA\5454000F\CrystalHD.ini` on both releases. Delete it to get the defaults back.
+**A**: In `E:\TDATA\5454000F\CrystalHD.ini` on both releases, with a comment above each one. It also holds the HUD layout for each video mode. The game only writes to it when you change something in Crystal Config. Delete it to get the defaults back. Brightness and subtitles are kept in the game's own preferences.
 
 **Q**: Do I need other files or tools on the console? \
 **A**: No. It is one `default.xbe` with your own game files.
@@ -119,10 +212,36 @@ Running from a disc image? Patch the XBE before building the image, and add the 
 **A**: No.
 
 ## Credits
-By **Jay** ([jayxbox.com](https://jayxbox.com)). Thanks to the reVC team, grimdoomer and the others listed in the [full credits](CRYSTAL-EDITION.md#credits-and-resources).
+**Jay** ([jayxbox.com](https://jayxbox.com)): project, design, direction and hardware testing.
 
 AI was used to build much of the injected code for the patch under strict guidance. I take pride only in the parts that count. It's important that is made clear as I know there are those who are not comfortable with use of generative assistance, and deception is never my intention. Please do not use Crystal Edition if this is not something you support, but please know that I do these things for the community and never for profit.
 
+### The game
+*Grand Theft Auto: Vice City* was developed by **Rockstar North** and published by **Rockstar Games**. The Xbox version was brought across by **Rockstar Vienna**.
+
+### Research and reference
+| Resource | Used for |
+|---|---|
+| [reVC](https://github.com/mrxenginner/reVC) (the re3 team, led by aap), and [AltronMaxX's copy](https://github.com/AltronMaxX/reVC) | Guide to how the game works. The Xbox release differs, so everything was checked against the retail XBE |
+| **Jao12345**'s 60 FPS patch | Reference for the frame rate change |
+| **retroszur**'s HUD Fix patch | Reference for the ammo counter position |
+| **SoLjAh-RGH** | Thank you for keeping GTA alive on the original Xbox |
+| [Cxbx-Reloaded](https://github.com/Cxbx-Reloaded/Cxbx-Reloaded) | Xbox graphics and kernel definitions, and early testing |
+| [XboxDev/xbedump](https://github.com/XboxDev/xbedump) | XBE file structure |
+| [XboxImageXploder](https://github.com/grimdoomer/XboxImageXploder) (grimdoomer) | For pushing the letter and xploding sections to an XBE |
+
+### Mod packs tried with Mod Hub
+| Pack | By |
+|---|---|
+| The Rad Mod | **JohnnyBaboon** (compilation) |
+| SH Exotica Biohazard | **gunby** (the wraith), building on the Biohazard Exotica mod by its original author |
+| Liberty City, Myriad Island, 10th Anniversary Edition | Their respective authors. If one is yours, get in touch to be named |
+
+The packs belong to the people who made them and are not distributed with Crystal Edition. Not every pack works fully, and some packs were out of date when tested. I removed all files in the modpacks that didn't change compared to stock, and kept the folder hierarchy identical. Please do not ask me for these modpacks, they can be found online.
+
+### Tools
+[Python](https://www.python.org) · [GCC and binutils](https://gcc.gnu.org) · [Keystone](https://www.keystone-engine.org) · [Capstone](https://www.capstone-engine.org) · [Unicorn](https://www.unicorn-engine.org) · [NumPy](https://numpy.org) · [Pillow](https://python-pillow.org) · [OpenCV](https://opencv.org) · [cairo](https://www.cairographics.org) · [librsvg](https://wiki.gnome.org/Projects/LibRsvg) · Poppins typeface (illustrations)
+
 ---
 
-<sub>An unofficial fan project, not affiliated with or endorsed by Rockstar Games, Take-Two Interactive or Microsoft. You need your own copy of the game.</sub>
+<sub>An unofficial fan project, not affiliated with or endorsed by Rockstar Games, Take-Two Interactive or Microsoft. Grand Theft Auto and Vice City are trademarks of Take-Two Interactive. Xbox is a trademark of Microsoft. You need your own copy of the game.</sub>
