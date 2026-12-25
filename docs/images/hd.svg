@@ -1,0 +1,24 @@
+<svg xmlns='http://www.w3.org/2000/svg' width='1600' height='900' viewBox='0 0 1600 900' role='img' aria-label='NATIVE 720p (image to come)'>
+<defs><linearGradient id='bg' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='#14061f'/><stop offset='.55' stop-color='#3a1259'/><stop offset='1' stop-color='#7a1f63'/></linearGradient><linearGradient id='gem' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='#d9a6ff'/><stop offset='1' stop-color='#5b1f9e'/></linearGradient></defs>
+<rect width='1600' height='900' rx='28' fill='url(#bg)'/>
+<g transform='rotate(14 173 783)' opacity='0.56'><polygon points='173,632 230,715 218,896 173,934 128,896 116,715' fill='url(#gem)'/><polyline points='173,632 173,783 173,934' fill='none' stroke='#f3d9ff' stroke-opacity='.45' stroke-width='2'/></g>
+<g transform='rotate(13 146 743)' opacity='0.66'><polygon points='146,552 219,657 203,886 146,934 89,886 73,657' fill='url(#gem)'/><polyline points='146,552 146,743 146,934' fill='none' stroke='#f3d9ff' stroke-opacity='.45' stroke-width='2'/></g>
+<g transform='rotate(-15 158 856)' opacity='0.47'><polygon points='158,687 222,780 209,983 158,1025 107,983 94,780' fill='url(#gem)'/><polyline points='158,687 158,856 158,1025' fill='none' stroke='#f3d9ff' stroke-opacity='.45' stroke-width='2'/></g>
+<g transform='rotate(-31 39 776)' opacity='0.57'><polygon points='39,663 82,725 73,861 39,889 5,861 -4,725' fill='url(#gem)'/><polyline points='39,663 39,776 39,889' fill='none' stroke='#f3d9ff' stroke-opacity='.45' stroke-width='2'/></g>
+<g transform='rotate(-5 159 560)' opacity='0.48'><polygon points='159,468 194,519 187,629 159,652 131,629 124,519' fill='url(#gem)'/><polyline points='159,468 159,560 159,652' fill='none' stroke='#f3d9ff' stroke-opacity='.45' stroke-width='2'/></g>
+<g transform='rotate(-35 1569 610)' opacity='0.27'><polygon points='1569,446 1631,536 1618,733 1569,774 1520,733 1507,536' fill='url(#gem)'/><polyline points='1569,446 1569,610 1569,774' fill='none' stroke='#f3d9ff' stroke-opacity='.45' stroke-width='2'/></g>
+<g transform='rotate(12 1436 746)' opacity='0.60'><polygon points='1436,591 1495,676 1482,862 1436,901 1390,862 1377,676' fill='url(#gem)'/><polyline points='1436,591 1436,746 1436,901' fill='none' stroke='#f3d9ff' stroke-opacity='.45' stroke-width='2'/></g>
+<g transform='rotate(14 1554 558)' opacity='0.58'><polygon points='1554,491 1579,528 1574,608 1554,625 1534,608 1529,528' fill='url(#gem)'/><polyline points='1554,491 1554,558 1554,625' fill='none' stroke='#f3d9ff' stroke-opacity='.45' stroke-width='2'/></g>
+<g transform='rotate(-10 1382 623)' opacity='0.55'><polygon points='1382,484 1435,560 1424,727 1382,762 1340,727 1329,560' fill='url(#gem)'/><polyline points='1382,484 1382,623 1382,762' fill='none' stroke='#f3d9ff' stroke-opacity='.45' stroke-width='2'/></g>
+<g transform='rotate(-29 1487 780)' opacity='0.26'><polygon points='1487,676 1527,733 1518,858 1487,884 1456,858 1447,733' fill='url(#gem)'/><polyline points='1487,676 1487,780 1487,884' fill='none' stroke='#f3d9ff' stroke-opacity='.45' stroke-width='2'/></g>
+<rect x='24' y='24' width='1552' height='852' rx='16' fill='none' stroke='#ff7ad9' stroke-opacity='.55' stroke-width='3' stroke-dasharray='18 14'/>
+<line x1='800' y1='24' x2='800' y2='876' stroke='#ff7ad9' stroke-width='4'/>
+<rect x='220' y='56' width='360' height='62' rx='31' fill='#14061f' fill-opacity='.75' stroke='#d9a6ff' stroke-width='2'/>
+<text x='400' y='98' text-anchor='middle' fill='#f3d9ff' font-size='32' font-family='Segoe UI,Helvetica,Arial,sans-serif'>Stock 480p</text>
+<rect x='1020' y='56' width='360' height='62' rx='31' fill='#14061f' fill-opacity='.75' stroke='#d9a6ff' stroke-width='2'/>
+<text x='1200' y='98' text-anchor='middle' fill='#f3d9ff' font-size='32' font-family='Segoe UI,Helvetica,Arial,sans-serif'>Crystal 720p</text>
+<rect x='250' y='314' width='1100' height='210' rx='20' fill='#14061f' fill-opacity='.82'/>
+<text x='800' y='406' text-anchor='middle' fill='#fff' font-size='72' font-weight='700' letter-spacing='3' font-family='Segoe UI,Helvetica,Arial,sans-serif'>NATIVE 720p</text>
+<text x='800' y='472' text-anchor='middle' fill='#ff9be3' font-size='34' font-family='Segoe UI,Helvetica,Arial,sans-serif'>The same spot, side by side</text>
+<text x='800' y='844' text-anchor='middle' fill='#d9a6ff' fill-opacity='.8' font-size='26' letter-spacing='8' font-family='Segoe UI,Helvetica,Arial,sans-serif'>IMAGE TO COME</text>
+</svg>

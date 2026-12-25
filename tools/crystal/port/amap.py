@@ -1,10 +1,12 @@
 """Rev0 -> Rev1 address map, built from the instruction alignment (r1/align.pkl)."""
-import pickle, struct, sys, collections, bisect
+import pickle, struct, sys, collections, bisect, os
 import capstone
 from capstone.x86 import X86_OP_IMM, X86_OP_MEM
 
 R0 = '/tmp/w/repo/source/Rev0/34903733.xbe'
-R1 = '/tmp/w/repo/source/Rev1/47A47B2B.xbe'
+R1 = os.environ.get('TARGET') or '/tmp/w/repo/source/Rev1/47A47B2B.xbe'
+ALIGN = os.environ.get('ALIGN') or '/tmp/w/r1/align.pkl'      # 1.0 -> target instruction alignment
+AMAP = os.environ.get('AMAP') or '/tmp/w/port/amap.pkl'
 
 class XBE:
     def __init__(s, data):
@@ -52,7 +54,7 @@ def fields(ins):
     return out
 
 def build():
-    res = pickle.load(open('/tmp/w/r1/align.pkl', 'rb'))
+    res = pickle.load(open(ALIGN, 'rb'))
     code, data = collections.defaultdict(collections.Counter), collections.defaultdict(collections.Counter)
     for sec, (A, B, pairs) in res.items():
         for i, j in pairs:
@@ -75,6 +77,6 @@ def build():
 
 if __name__ == '__main__':
     code, data = build()
-    pickle.dump((dict(code), dict(data)), open('/tmp/w/port/amap.pkl', 'wb'))
+    pickle.dump((dict(code), dict(data)), open(AMAP, 'wb'))
     multi = [(a, c) for a, c in data.items() if len(c) > 1]
     print('code addresses', len(code), 'data/target addresses', len(data), 'with disagreeing votes', len(multi))

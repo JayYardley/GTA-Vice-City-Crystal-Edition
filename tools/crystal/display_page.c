@@ -60,9 +60,9 @@ __attribute__((used)) const void *dsp_text(unsigned obj, const void *str)
     if (!base) return str;
     d = obj - base;
     if (d % OBJ == 0) {
-        unsigned n = d / OBJ;
-        if (n - 307 < 5) return ROW[n - 307];
-        if (n - 300 < 5) return ROW[n - 300];
+        unsigned n = d / OBJ, row_no = n - 307 < 5 ? n - 307 : n - 300;
+        if (row_no < 5)         /* the prompt line waits until the page is entered: its A button only draws then */
+            return row_no == PROMPT_ROW && !on_display_page() ? 0 : ROW[row_no];
     }
     for (i = 0; i < 4; i++) {
         unsigned k = kids(base + VALUES[i][0] * OBJ, VALUES[i][1]);

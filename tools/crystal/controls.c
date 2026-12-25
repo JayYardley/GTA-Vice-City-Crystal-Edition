@@ -52,7 +52,6 @@ static int effective(int r) { return val[r] ? val[r] - 1 : dflt(r); }
 static void assign(int r, int c) { val[r] = (unsigned char)(c == dflt(r) || !is_button(c) ? 0 : c + 1); }
 
 #include "ots.c"
-#include "savecompat.c"
 
 /* ------------------------------------------------------------------------------------------------ CrystalHD.ini */
 typedef int (__attribute__((stdcall)) *NtCreate)(void **, unsigned, void *, void *, void *, unsigned, unsigned, unsigned,

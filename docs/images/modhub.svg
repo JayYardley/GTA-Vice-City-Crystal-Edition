@@ -1,0 +1,19 @@
+<svg xmlns='http://www.w3.org/2000/svg' width='1600' height='900' viewBox='0 0 1600 900' role='img' aria-label='MOD HUB (image to come)'>
+<defs><linearGradient id='bg' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='#14061f'/><stop offset='.55' stop-color='#3a1259'/><stop offset='1' stop-color='#7a1f63'/></linearGradient><linearGradient id='gem' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='#d9a6ff'/><stop offset='1' stop-color='#5b1f9e'/></linearGradient></defs>
+<rect width='1600' height='900' rx='28' fill='url(#bg)'/>
+<g transform='rotate(21 265 513)' opacity='0.69'><polygon points='265,369 320,448 308,621 265,657 222,621 210,448' fill='url(#gem)'/><polyline points='265,369 265,513 265,657' fill='none' stroke='#f3d9ff' stroke-opacity='.45' stroke-width='2'/></g>
+<g transform='rotate(-14 37 638)' opacity='0.52'><polygon points='37,516 83,583 74,730 37,760 0,730 -9,583' fill='url(#gem)'/><polyline points='37,516 37,638 37,760' fill='none' stroke='#f3d9ff' stroke-opacity='.45' stroke-width='2'/></g>
+<g transform='rotate(14 267 506)' opacity='0.29'><polygon points='267,298 346,412 329,662 267,714 205,662 188,412' fill='url(#gem)'/><polyline points='267,298 267,506 267,714' fill='none' stroke='#f3d9ff' stroke-opacity='.45' stroke-width='2'/></g>
+<g transform='rotate(-17 176 537)' opacity='0.67'><polygon points='176,339 251,448 235,686 176,735 117,686 101,448' fill='url(#gem)'/><polyline points='176,339 176,537 176,735' fill='none' stroke='#f3d9ff' stroke-opacity='.45' stroke-width='2'/></g>
+<g transform='rotate(17 99 605)' opacity='0.65'><polygon points='99,487 144,552 134,694 99,723 64,694 54,552' fill='url(#gem)'/><polyline points='99,487 99,605 99,723' fill='none' stroke='#f3d9ff' stroke-opacity='.45' stroke-width='2'/></g>
+<g transform='rotate(-18 1455 808)' opacity='0.33'><polygon points='1455,594 1536,712 1519,968 1455,1022 1391,968 1374,712' fill='url(#gem)'/><polyline points='1455,594 1455,808 1455,1022' fill='none' stroke='#f3d9ff' stroke-opacity='.45' stroke-width='2'/></g>
+<g transform='rotate(-6 1401 824)' opacity='0.63'><polygon points='1401,712 1444,774 1435,908 1401,936 1367,908 1358,774' fill='url(#gem)'/><polyline points='1401,712 1401,824 1401,936' fill='none' stroke='#f3d9ff' stroke-opacity='.45' stroke-width='2'/></g>
+<g transform='rotate(27 1337 614)' opacity='0.44'><polygon points='1337,508 1377,566 1369,694 1337,720 1305,694 1297,566' fill='url(#gem)'/><polyline points='1337,508 1337,614 1337,720' fill='none' stroke='#f3d9ff' stroke-opacity='.45' stroke-width='2'/></g>
+<g transform='rotate(-26 1354 548)' opacity='0.40'><polygon points='1354,442 1394,500 1386,628 1354,654 1322,628 1314,500' fill='url(#gem)'/><polyline points='1354,442 1354,548 1354,654' fill='none' stroke='#f3d9ff' stroke-opacity='.45' stroke-width='2'/></g>
+<g transform='rotate(23 1551 718)' opacity='0.48'><polygon points='1551,544 1617,640 1603,848 1551,892 1499,848 1485,640' fill='url(#gem)'/><polyline points='1551,544 1551,718 1551,892' fill='none' stroke='#f3d9ff' stroke-opacity='.45' stroke-width='2'/></g>
+<rect x='24' y='24' width='1552' height='852' rx='16' fill='none' stroke='#ff7ad9' stroke-opacity='.55' stroke-width='3' stroke-dasharray='18 14'/>
+<rect x='250' y='314' width='1100' height='210' rx='20' fill='#14061f' fill-opacity='.82'/>
+<text x='800' y='406' text-anchor='middle' fill='#fff' font-size='72' font-weight='700' letter-spacing='3' font-family='Segoe UI,Helvetica,Arial,sans-serif'>MOD HUB</text>
+<text x='800' y='472' text-anchor='middle' fill='#ff9be3' font-size='34' font-family='Segoe UI,Helvetica,Arial,sans-serif'>Pick a pack, restart, play</text>
+<text x='800' y='844' text-anchor='middle' fill='#d9a6ff' fill-opacity='.8' font-size='26' letter-spacing='8' font-family='Segoe UI,Helvetica,Arial,sans-serif'>IMAGE TO COME</text>
+</svg>

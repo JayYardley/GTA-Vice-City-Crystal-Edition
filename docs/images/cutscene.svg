@@ -1,0 +1,19 @@
+<svg xmlns='http://www.w3.org/2000/svg' width='1600' height='900' viewBox='0 0 1600 900' role='img' aria-label='CUTSCENES (image to come)'>
+<defs><linearGradient id='bg' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='#14061f'/><stop offset='.55' stop-color='#3a1259'/><stop offset='1' stop-color='#7a1f63'/></linearGradient><linearGradient id='gem' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='#d9a6ff'/><stop offset='1' stop-color='#5b1f9e'/></linearGradient></defs>
+<rect width='1600' height='900' rx='28' fill='url(#bg)'/>
+<g transform='rotate(-2 148 586)' opacity='0.29'><polygon points='148,378 227,492 210,742 148,794 86,742 69,492' fill='url(#gem)'/><polyline points='148,378 148,586 148,794' fill='none' stroke='#f3d9ff' stroke-opacity='.45' stroke-width='2'/></g>
+<g transform='rotate(-35 137 691)' opacity='0.52'><polygon points='137,516 204,612 190,822 137,866 84,822 70,612' fill='url(#gem)'/><polyline points='137,516 137,691 137,866' fill='none' stroke='#f3d9ff' stroke-opacity='.45' stroke-width='2'/></g>
+<g transform='rotate(-14 237 650)' opacity='0.50'><polygon points='237,520 286,592 276,748 237,780 198,748 188,592' fill='url(#gem)'/><polyline points='237,520 237,650 237,780' fill='none' stroke='#f3d9ff' stroke-opacity='.45' stroke-width='2'/></g>
+<g transform='rotate(3 60 614)' opacity='0.33'><polygon points='60,528 93,575 86,678 60,700 34,678 27,575' fill='url(#gem)'/><polyline points='60,528 60,614 60,700' fill='none' stroke='#f3d9ff' stroke-opacity='.45' stroke-width='2'/></g>
+<g transform='rotate(21 110 770)' opacity='0.68'><polygon points='110,660 152,720 143,852 110,880 77,852 68,720' fill='url(#gem)'/><polyline points='110,660 110,770 110,880' fill='none' stroke='#f3d9ff' stroke-opacity='.45' stroke-width='2'/></g>
+<g transform='rotate(-33 1430 534)' opacity='0.41'><polygon points='1430,413 1476,480 1466,625 1430,655 1394,625 1384,480' fill='url(#gem)'/><polyline points='1430,413 1430,534 1430,655' fill='none' stroke='#f3d9ff' stroke-opacity='.45' stroke-width='2'/></g>
+<g transform='rotate(-7 1364 498)' opacity='0.66'><polygon points='1364,290 1443,404 1426,654 1364,706 1302,654 1285,404' fill='url(#gem)'/><polyline points='1364,290 1364,498 1364,706' fill='none' stroke='#f3d9ff' stroke-opacity='.45' stroke-width='2'/></g>
+<g transform='rotate(-22 1379 834)' opacity='0.29'><polygon points='1379,694 1432,771 1421,939 1379,974 1337,939 1326,771' fill='url(#gem)'/><polyline points='1379,694 1379,834 1379,974' fill='none' stroke='#f3d9ff' stroke-opacity='.45' stroke-width='2'/></g>
+<g transform='rotate(-25 1446 849)' opacity='0.27'><polygon points='1446,762 1479,810 1472,914 1446,936 1420,914 1413,810' fill='url(#gem)'/><polyline points='1446,762 1446,849 1446,936' fill='none' stroke='#f3d9ff' stroke-opacity='.45' stroke-width='2'/></g>
+<g transform='rotate(18 1569 711)' opacity='0.68'><polygon points='1569,607 1609,664 1600,789 1569,815 1538,789 1529,664' fill='url(#gem)'/><polyline points='1569,607 1569,711 1569,815' fill='none' stroke='#f3d9ff' stroke-opacity='.45' stroke-width='2'/></g>
+<rect x='24' y='24' width='1552' height='852' rx='16' fill='none' stroke='#ff7ad9' stroke-opacity='.55' stroke-width='3' stroke-dasharray='18 14'/>
+<rect x='250' y='314' width='1100' height='210' rx='20' fill='#14061f' fill-opacity='.82'/>
+<text x='800' y='406' text-anchor='middle' fill='#fff' font-size='72' font-weight='700' letter-spacing='3' font-family='Segoe UI,Helvetica,Arial,sans-serif'>CUTSCENES</text>
+<text x='800' y='472' text-anchor='middle' fill='#ff9be3' font-size='34' font-family='Segoe UI,Helvetica,Arial,sans-serif'>Even bars and boxed subtitles</text>
+<text x='800' y='844' text-anchor='middle' fill='#d9a6ff' fill-opacity='.8' font-size='26' letter-spacing='8' font-family='Segoe UI,Helvetica,Arial,sans-serif'>IMAGE TO COME</text>
+</svg>

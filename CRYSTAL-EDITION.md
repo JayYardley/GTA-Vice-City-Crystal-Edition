@@ -12,7 +12,7 @@
 
 **Crystal Edition** is a patched executable for *Grand Theft Auto: Vice City* on the original Xbox. It keeps the game you remember and improves how it looks, moves and controls. One `default.xbe`, your own game files.
 
-> **In development.** The current build is **P99**, for version 1.0 and 1.1. It has been checked in emulation and has not yet been tried on a console.
+> **In development.** The current build is **P103**. USA 1.0 is the version it is developed on; USA 1.1, PAL and Japanese builds are ports checked in emulation only. See the [readme](README.md#compatibility) for the patch for each release.
 
 ---
 
@@ -51,7 +51,7 @@ New radar ring with a crystal north marker, crosshair, player arrow, weapon box 
 | | |
 |---|---|
 | Console | Original Xbox able to run homebrew |
-| Game | **US 1.0** (title ID `5454000F`, stock `default.xbe` 3,067,904 bytes, CRC32 `83A9CDC8`) or **US 1.1** (`54540073`). Use the build that matches your game. Saves made by a stock 1.1 game are not read yet |
+| Game | A USA, PAL or Japanese release listed in the [compatibility table](README.md#compatibility), with its matching patch |
 | Files | A complete, good copy. Crystal reads your game files directly and does not use `GTA_VC.CAP.Final` or the Z: cache |
 | For 720p | HD cable or adapter, with 720p enabled in the dashboard |
 
@@ -61,7 +61,7 @@ New radar ring with a crystal north marker, crosshair, player arrow, weapon box 
 
 <p align="center"><img src="docs/crystal-edition/install.png" alt="Folder layout" width="85%"></p>
 
-1. Back up `E:\UDATA\5454000F` (saves) and `E:\TDATA\5454000F` (settings).
+1. Back up `E:\UDATA\5454000F` and `E:\UDATA\54540073` (saves) and `E:\TDATA\5454000F` (settings).
 2. In the game folder, rename `default.xbe` to `default.stock.xbe`.
 3. Copy the Crystal XBE in and name it `default.xbe`.
 4. Start the game. `CrystalHD.ini` is created on the first run, with **60 FPS** and the **Modern camera** on.
@@ -84,7 +84,7 @@ New radar ring with a crystal north marker, crosshair, player arrow, weapon box 
 | LT / RT | Switch tab |
 | B | Back |
 
-Options marked **\*** apply after a restart. **Restart Game** is at the bottom of the Display, Camera and Game tabs.
+Options marked **\*** apply after a restart. **Mod Hub** and **Restart Game** are at the bottom of every tab but Controls.
 
 <table>
 <tr>
@@ -96,30 +96,34 @@ Options marked **\*** apply after a restart. **Restart Game** is at the bottom o
 <td><img src="docs/crystal-edition/menu-controls.png" alt="Controls tab"></td>
 </tr>
 </table>
-<p align="center"><sub>Menus rendered in a test harness with the game's font, not captured on a console. The Game tab picture predates Anti-Aliasing.</sub></p>
+<p align="center"><sub>Menus rendered in a test harness from an earlier build, not captured on a console. The tabs have since been regrouped as below.</sub></p>
 
 ### Settings
 
 | Tab | Setting | Choices | Starts as |
 |---|---|---|---|
-| Display | Screen Calibration | opens the calibration screen | |
-| Display | Resolution \* | Auto 720p, Auto SD | Auto 720p |
-| Display | Brightness | slider | |
-| Display | Radar | Map+Blips, Blips, Off | Map+Blips |
-| Display | HUD, Subtitles | On, Off | On |
-| Display | Cutscene Bars | Original, Adaptive, Off | Adaptive |
+| Screen | Screen Calibration | opens the calibration screen |  |
+| Screen | Resolution \* | Auto 720p, Auto SD | Auto 720p |
+| Screen | Brightness | slider |  |
+| Screen | HUD, Subtitles | Off, On | On |
+| Screen | Radar | Off, Blips, Map+Blips | Map+Blips |
+| Screen | Cutscene Bars | Off, Original, Adaptive | Adaptive |
+| Graphics | Frame Rate \* | 30, 60 FPS | 60 FPS |
+| Graphics | Anti-Aliasing \* | Off, On | Off |
+| Graphics | Rich Lighting, Colour Boost, Motion Blur | Off, On | On |
+| World | Render Distance | 100% to 180% | 100% |
+| World | Ped Density | 50% to 200% | 100% |
+| World | Traffic Density | 50% to 150% | 100% |
+| World | Cheat Menu | Off, On | Off |
 | Camera | Camera Mode | Vanilla, Modern | Modern |
 | Camera | Shoulder Camera (experimental) | Off, On | Off |
 | Camera | Camera Speed | 0.3x to 2.7x | 1.0x |
 | Camera | Camera Follow | 1 (loose) to 10 (tight) | 6 |
 | Camera | FOV | 70 to 90 | 70 |
-| Game | Frame Rate \* | 30, 60 FPS | 60 FPS |
-| Game | Render Distance | 100% to 180% | 100% |
-| Game | Ped Density | 50% to 200% | 100% |
-| Game | Traffic Density | 50% to 150% | 100% |
-| Game | Anti-Aliasing \* | On, Off | Off |
-| Game | Trails | On, Off | On |
-| Game | Deadzone Fix | On, Off | On |
+| Controls | Deadzone Fix | Off, On | On |
+
+### Saves
+Saves stay in the game's own format. On the Load and Save screens, **White** switches between the `5454000F` and `54540073` lists, and each save shows its version and title ID. A mod pack keeps one list of its own.
 
 ### CrystalHD.ini
 

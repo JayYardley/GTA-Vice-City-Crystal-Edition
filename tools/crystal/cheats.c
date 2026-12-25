@@ -351,6 +351,18 @@ static int find_water(const float *me, const float *fwd, float *out)
 
 static void say(const char *s) { note = s; note_at = ticks(); }
 
+/* The game's own "Cheat activated" with its sound, or "Cheat deactivated" for switching off.  Its help box ignores
+ * a message that is already up (and stays up three times as long in slow motion), so clear that first. */
+static void announce(int on)
+{
+    u32 args[3];
+    struct regs r = { 0, 0, 0, 0, 0 };
+    args[0] = (u32)(on ? text_get("CHEAT1") : wide("Cheat deactivated"));
+    args[1] = 1; args[2] = 0;
+    U32(0x39638C) = 0;
+    gcall(0x117FA9, &r, args, 3);                           /* CHud::SetHelpMessage */
+}
+
 static void spawn(int model)
 {
     u32 ped = U32(GAME(0x2CA200) + U8(0x373B2C) * 0x170), ent, veh, mi = MODEL(model), type, args[2];
@@ -407,6 +419,7 @@ static void spawn(int model)
     r.eax = veh; r.ebx = 0; gcall(0xAA2BB, &r, 0, 0);               /* CWorld::Add */
     I32(0x371090) += 1000;                                          /* counted as a cheat, like the game's own */
     U8(0x3CFCB1) = 1;
+    announce(1);
 }
 
 /* ------------------------------------------------------------------------------------------------ input */
@@ -494,10 +507,12 @@ static void wear(int which)
         args[0] = 0;
         gcall(0x128BFA, &r, args, 1);
         say("That character could not be loaded");
+        which = -1;
     }
     U16(ped + 0x5C) = 0;
     r.esi = ped;
     gcall(0xD3772, &r, 0, 0);                               /* and put the new one on */
+    if (which >= 0) announce(1);
 }
 
 /* a street person by model number, the way the game's random-outfit cheat does it */
@@ -521,6 +536,7 @@ static void wear_ped(int model)
     gcall(U32(U32(ped) + 0x0C), &r, args, 1);               /* SetModelIndex */
     U32(ped + 0x1F4) = anim;                                /* he keeps moving like Tommy */
     if (!(flags & 1)) { r.ecx = 0; r.eax = (u32)model; gcall(0x128F59, &r, 0, 0); }
+    announce(1);
 }
 
 /* ---------------------------------------------------------------- switches the game only ever turns on */
@@ -555,8 +571,10 @@ static void toggle_riot(u32 fn)
         for (i = 0; i < NTYPES; i++) riot_was[i] = THREATS(i);
         riot_have = 1;
         run_cheat(fn);
+        announce(1);
     } else if (riot_have) {
         for (i = 0; i < NTYPES; i++) THREATS(i) = riot_was[i];
+        announce(0);
     } else say(CANNOT);
 }
 
@@ -568,8 +586,10 @@ static void toggle_attack(u32 fn)
         for (i = 0; i < NTYPES; i++) attack_was |= (THREATS(i) & 1) << i;
         attack_have = 1;
         run_cheat(fn);
+        announce(1);
     } else if (attack_have) {
         for (i = 0; i < NTYPES; i++) if (!(attack_was >> i & 1)) THREATS(i) &= ~1u;
+        announce(0);
     } else say(CANNOT);
 }
 
@@ -581,6 +601,7 @@ static void toggle_girls(u32 fn)
         for (j = 0; j < 2; j++) { girls_was[j] = U32(GAME(0x485E3C) + 4 * j); girls_was[2 + j] = U32(GAME(0x485E48) + 4 * j); }
         girls_have = 1;
         run_cheat(fn);
+        announce(1);
     } else if (girls_have) {
         for (j = 0; j < 2; j++) {
             r.eax = U32(GAME(0x485E3C) + 4 * j); gcall(0x128F59, &r, 0, 0);
@@ -588,6 +609,7 @@ static void toggle_girls(u32 fn)
             U32(GAME(0x485E3C) + 4 * j) = girls_was[j];
             U32(GAME(0x485E48) + 4 * j) = girls_was[2 + j];
         }
+        announce(0);
     } else say(CANNOT);
 }
 
@@ -619,12 +641,14 @@ static void toggle_big(const struct item *it)
         for (i = 0; i < 30; i++) big_was[i] = U32(a[i]);
         big_on = 1;
         run_cheat(it->fn);
+        announce(1);
     } else if (big_on) {
         for (i = 0; i < 30; i++) U32(a[i]) = big_was[i];
         r.edx = GAME(0x523BB8); gcall(0x14E4A2, &r, 0, 0);  /* rebuild the two gear tables */
         r.edx = GAME(0x5228D0); gcall(0x14E4A2, &r, 0, 0);
         U8(it->flag) = 0;
         big_on = 0;
+        announce(0);
     } else say("Entered by buttons: restart to undo");
 }
 
@@ -684,19 +708,20 @@ static void activate(void)
         folder = F_LIST;
         move(0, 0);
         break;
-    case K_ARG: gcall(it->fn, &r, &one, 1); break;
+    case K_ARG: gcall(it->fn, &r, &one, 1); announce(1); break;
     case K_RIOT: toggle_riot(it->fn); break;
     case K_ATTACK: toggle_attack(it->fn); break;
     case K_GIRLS: toggle_girls(it->fn); break;
     case K_BIG: toggle_big(it); break;
-    case K_WEATHER_OFF: U16(0x3C2F4C) = 0xFFFF; say("The weather is its own again"); break;
-    case K_SPEED_OFF: saved_scale = 1.0f; say("Normal speed when you close"); break;
+    case K_WEATHER_OFF: U16(0x3C2F4C) = 0xFFFF; say("The weather is its own again"); announce(0); break;
+    case K_SPEED_OFF: saved_scale = 1.0f; say("Normal speed when you close"); announce(0); break;
     case K_SKIN: wear(it->arg); break;
     default:
         if (it->flag && U8(it->flag)) {                     /* switch it off ourselves: some cheats only set */
             U8(it->flag) = 0;
             if (it->flag == GAME(0x3CFD2E)) drop_followers();
-        } else run_cheat(it->fn);
+            announce(0);
+        } else { run_cheat(it->fn); announce(1); }
     }
 }
 

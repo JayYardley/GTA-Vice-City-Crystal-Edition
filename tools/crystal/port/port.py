@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """Carry a finished 1.0 Crystal XBE over to the 1.1 XBE.   port.py <crystal-1.0.xbe> <out.xbe>"""
-import pickle, struct, sys, hashlib, re, collections
+import pickle, struct, sys, hashlib, re, collections, os
 import capstone
 from capstone.x86 import X86_OP_IMM, X86_OP_MEM
-from amap import XBE, x0, x1, md, fields
+from amap import XBE, x0, x1, md, fields, AMAP
 
 import scan                                   # reads sys.argv[1]
 from scan import P, injected, NEW
 
-code, data = pickle.load(open('/tmp/w/port/amap.pkl', 'rb'))
-code[0x11AFAF] = collections.Counter({0x11B5D5: 1})   # three look-alike draw calls in a row: the aligner skipped one
+code, data = pickle.load(open(AMAP, 'rb'))
+if not os.environ.get('TARGET'):
+    code[0x11AFAF] = collections.Counter({0x11B5D5: 1})   # three look-alike draw calls in a row: the aligner skipped one
 seen, bad, covered, _ = scan.full_all()
 SITES = scan.sites()
 NUM = re.compile(r'0x[0-9a-f]{5,}')
@@ -41,6 +42,9 @@ CONST = {0x13B90, 0x141F0, 0x14300, 0x14340, 0x14344, 0x14418, 0x14520, 0x14528,
 SCALED = {0x16AAD1: 4}                               # add eax, table/4 ; [eax*4]
 
 class Unmapped(Exception): pass
+if os.environ.get('TARGET'):
+    import intl
+    intl.apply(code, data, FIXED)
 
 def is_stock(t): return not injected(t) and bool(x0.sec(t))
 
@@ -72,7 +76,13 @@ def tr(t, rel=False):
     elif t in code:
         n, how = code[t].most_common(1)[0][0], 'code'
     else:
-        n, how = neighbour(t), 'neighbours'
+        try:
+            n, how = neighbour(t), 'neighbours'
+        except Unmapped:
+            if not os.environ.get('TARGET'): raise
+            import bisect
+            k = neighbour.keys[bisect.bisect_left(neighbour.keys, t) - 1]
+            n, how = intl.constant(t, data[k].most_common(1)[0][0] + t - k), 'same value'
     USED[t] = (n, how)
     return n
 

@@ -36,6 +36,9 @@ class G:
         g.wf(0x3CCC98, 6.0)
         e.fn[0x19982D] = lambda e: e.uc.reg_write(UC_X86_REG_EAX, g.now)
         e.fn[0x132FD4] = g.text_get
+        g.helps = []; g.names['CHEAT1'] = 'Cheat activated'
+        e.fn[0x117FA9] = lambda e: (g.helps.append((g.wstr(e.r32(e.reg(UC_X86_REG_ESP) + 4)), e.r32(e.reg(UC_X86_REG_ESP) + 8),
+                                                    e.r32(e.reg(UC_X86_REG_ESP) + 12), e.r32(0x39638C))), e.w32(0x39638C, 1))
         e.fn[0x1259D5] = g.rect
         e.fn[0x113D9F] = g.text
         e.fn[0x113705] = lambda e: g.log.append(('flush',))
@@ -425,4 +428,52 @@ g.e.uc.mem_write(at, struct.pack('<4H', 0, 2, 6, 10)); g.e.uc.mem_write(buf, b'?
 g.e.call(0x606000, args=(buf, at))
 check('and are written back in the same form', bytes(g.e.uc.mem_read(buf, 13)) == b'1?+12?-07?130', bytes(g.e.uc.mem_read(buf, 13)))
 
+# ---------------------------------------------------------------- every action says so
+import re
+src = open('/tmp/w/cheats.c').read()
+def rows_of(name):
+    body = re.search(r'static const struct item %s\[\] = \{(.*?)\n\};' % name, src, re.S).group(1)
+    body = re.sub(r'/\*.*?\*/', '', body, flags=re.S)
+    out = []
+    for m in re.finditer(r'(DIR|VEH|DO|SW|ACT|SKIN)\("([^"]+)"([^)]*)\)|\{ "([^"]+)", (K_\w+),([^}]*)\}', body):
+        if m.group(1): kind, label, rest = m.group(1), m.group(2), m.group(3)
+        else: kind, label, rest = m.group(5), m.group(4), m.group(6)
+        out.append((kind, label, [int(x, 16) for x in re.findall(r'0x[0-9A-F]+', rest)]))
+    return out
+def world(g):
+    """fake the game routines so each switch really changes what the menu reads"""
+    e = g.e; ped = g.ped
+    threats = lambda: [DATA + 0x6000 + 0x20 * i + 0x18 for i in range(17)]
+    def does(a, f): e.fn[a] = lambda e, f=f: f()
+    for name in ('PLAYER', 'WEATHER', 'WORLD', 'PEOPLE'):
+        for kind, label, n in rows_of(name):
+            if not n: continue
+            if kind == 'SW' or (kind in ('K_CHEAT', 'K_BIG') and len(n) > 1): does(n[0], lambda f=n[1]: e.w8(f, 1))
+            else: does(n[0], lambda: None)
+    does(0x92174, lambda: [e.w32(a, 0xFFFFF) for a in threats()])
+    does(0x921BC, lambda: [e.w32(a, e.r32(a) | 1) for a in threats()])
+    does(0x925B7, lambda: (e.w32(0x485E3C, 0x11), e.w32(0x485E40, 0x39)))
+    for a in (0xD3726, 0x129042, 0xD3772, 0x14E4A2, 0xD439F, 0x11000, 0x11010): does(a, lambda: None)
+    e.w32(0x3CFCBC, DATA + 0x9800); e.w32(DATA + 0x9800 + 8, 0)
+    e.w32(ped, DATA + 0x9900); e.w32(DATA + 0x9900 + 0x18, 0x11000); e.w32(DATA + 0x9900 + 0x0C, 0x11010)
+    for k, m in enumerate((141, 145, 207, 211)): e.w32(0x381AF8 + 4 * m, DATA + 0xA000 + 0x100 * k)
+    for i in range(17): e.w32(DATA + 0x6000 + 0x20 * i + 0x18, 0x10)
+    e.w8(0x39BEB0, 1); e.w32(0x381AF8, DATA + 0xB000)
+SWITCHES = ('SW', 'K_BIG', 'K_RIOT', 'K_ATTACK', 'K_GIRLS', 'K_CHEAT')
+said = 0
+for folder, name in (('Player', 'PLAYER'), ('Skins', 'SKINS'), ('Skins/More characters', 'MORE'), ('Weather', 'WEATHER'),
+                     ('World', 'WORLD'), ('People', 'PEOPLE')):
+    for kind, label, n in rows_of(name):
+        if kind in ('DIR', 'VEH'): continue
+        g = G(); world(g); g.frame(); g.frame(L3, R3); g.frame()
+        for part in folder.split('/'): g.enter(part)
+        g.goto(label); g.helps.clear(); g.tap(A)
+        off = kind == 'ACT'
+        want = 'Cheat deactivated' if off else 'Cheat activated'
+        check('%s > %s: "%s" once' % (folder, label, want), g.helps == [(want, 1, 0, 0)], (g.helps, g.texts()))
+        said += 1
+        if kind in SWITCHES:
+            g.helps.clear(); g.tap(A)
+            want = 'Cheat deactivated'
+            check('%s > %s: again says "%s"' % (folder, label, want), g.helps == [(want, 1, 0, 0)], (g.helps, g.texts()))
 print('%d checks passed' % n_ok)

@@ -7,7 +7,7 @@ asm_seen, funcs = {}, set()
 _asm = keystone.Ks.asm
 def asm(self, code, addr=0, *a, **k):
     enc, n = _asm(self, code, addr, *a, **k)
-    if enc and 0x11000 <= addr < 0x62E000: asm_seen[addr] = len(enc)
+    if enc and 0x11000 <= addr < 0x632000: asm_seen[addr] = len(enc)
     return enc, n
 keystone.Ks.asm = asm
 # code symbols = those the compiler put in a .text section of the object (tables and strings land in .rodata)

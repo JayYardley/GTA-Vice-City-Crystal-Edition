@@ -44,6 +44,11 @@ for first in (300, 307):
     got = [text(BASE + (first + i) * 0x110) for i in range(5)]
     check('rows %d-%d read %s' % (first, first + 4, ' / '.join(want)), [g[0] for g in got] == want and all(g[1] == 0x1111 for g in got) and
           [g[2] for g in got] == [BASE + (first + i) * 0x110 for i in range(5)], got)
+def bottom(state): e.w32(0x5A5218, state[0]); e.w32(0x5A521C, state[1]); return [text(BASE + o * 0x110) for o in (304, 311)]
+check('before the page is entered the prompt line is not drawn (its A button could not be)', all(bottom(s) == [None, None] for s in ((0, 0), (0, 6), (6, 0), (3, 3))))
+e.w32(0x5A5218, 0); e.w32(0x5A521C, 0)
+check('... the lines above it still are', [text(BASE + (300 + i) * 0x110)[0] for i in range(4)] == want[:4])
+e.w32(0x5A5218, 6); e.w32(0x5A521C, 6)
 check('every On/Off and radar value is left undrawn', all(text(o) is None for g in groups.values() for o in g))
 check('other text is untouched', text(BASE + 296 * 0x110) == ('Brightness', 0x1111, BASE + 296 * 0x110) and text(0x1234560)[0] == 'Brightness'
       and text(BASE + 312 * 0x110)[0] == 'Brightness')

@@ -31,12 +31,14 @@ def asm(code, addr):
     return bytes(enc)
 
 
-NEW_VA, NEW_SZ = 0x601000, 0x2D000
+NEW_VA, NEW_SZ = 0x601000, 0x31000
 RAM_STREAM, RAM_CARS = 48 << 20, 18     # streaming budget and car models kept loaded when there is more than 64MB
 CTL_VA = 0x620E00          # controller mapping (controls.c), above the radar in .crx
 DEF_VA = 0x624800          # first-run CrystalHD.ini image, at the top of .crx
 CHEAT_VA, CHEAT_END = 0x606000, 0x609F00   # the cheat menu (cheats.c); its settings sit at 0x609FF0
 CHEAT_FAR = 0x62DA00       # the part of it that no longer fits there, above the Crystal Config menu
+SAVE_VA = 0x62E000        # the two save lists (saves.c), in the last pages of .crx
+KEY11 = bytes.fromhex('9975de4365166cd69b6b87c8f41c431d')   # 1.1's certificate signature key, for the 1.1 save list
 RADAR_VA = 0x60A000      # crystal radar code and art (radar.c, radar_atlas.h), in the upper part of .crx
 
 
@@ -147,6 +149,24 @@ def compile_cheats(defs):
         return parts[0], parts[1], sym
 
 
+def compile_saves():
+    """saves.c -> flat binary linked at SAVE_VA (variables included). Returns (bytes, {symbol: address})."""
+    import os, subprocess, tempfile
+    src = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'saves.c')
+    with tempfile.TemporaryDirectory() as t:
+        o, elf, out, ld = (os.path.join(t, n) for n in ('s.o', 's.elf', 's.bin', 's.ld'))
+        subprocess.check_call(['gcc', '-m32', '-Os', '-ffreestanding', '-fno-pic', '-fno-pie', '-fno-stack-protector', '-fno-builtin',
+                               '-fno-asynchronous-unwind-tables', '-fno-tree-loop-distribute-patterns', '-fcf-protection=none',
+                               '-march=pentium3', '-mfpmath=387', '-mno-sse', '-mno-mmx', '-mpreferred-stack-boundary=2',
+                               '-fno-math-errno', '-Wall', '-Werror', '-c', src, '-o', o])
+        open(ld, 'w').write('SECTIONS { .m 0x%X : { *(.text*) *(.rodata*) *(.data*) *(.bss*) *(COMMON) BYTE(0) } '
+                            '/DISCARD/ : { *(.note*) *(.comment) *(.eh_frame) } }\n' % SAVE_VA)
+        subprocess.check_call(['ld', '-m', 'elf_i386', '-T', ld, '--build-id=none', '-e', '0x%X' % SAVE_VA, o, '-o', elf])
+        subprocess.check_call(['objcopy', '-O', 'binary', '-j', '.m', elf, out])
+        sym = {f[2]: int(f[0], 16) for f in (l.split() for l in subprocess.check_output(['nm', elf], text=True).splitlines()) if len(f) == 3}
+        return open(out, 'rb').read(), sym
+
+
 def compile_radar(res2):
     """radar.c -> flat binary linked at RADAR_VA (its variables included). Returns (bytes, {symbol: address})."""
     import os, subprocess, tempfile
@@ -185,6 +205,13 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
         o = off(va)
         assert not any(d[o:o + len(blob)]), '%s: free space not empty at %08X' % (tag, va)
         d[o:o + len(blob)] = blob
+
+    def rdata_off(va):
+        so = struct.unpack_from('<I', d, 0x120)[0] - XBE_BASE
+        for i in range(struct.unpack_from('<I', d, 0x11C)[0]):
+            _, sva, _, raw, rsize = struct.unpack_from('<5I', d, so + 56 * i)
+            if sva <= va < sva + rsize: return raw + va - sva
+        raise AssertionError(hex(va))
 
     def tpatch(va, old, new, tag):
         o = va - 0x10000          # .text: VA 0x12000 <-> raw 0x2000
@@ -2025,7 +2052,6 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
     place(CTL_VA, ctl, 'controller mapping')
     assert [csym['ctl_entry']] == [CTL_VA]
     tpatch(0x178909, bytes.fromhex('8b0496c9c3'), jmp(0x178909, csym['ctl_lookup']), 'button lookup')
-    tpatch(0x1307E4, asm('call 0x67066', 0x1307E4), asm('call 0x%X' % csym['save_stub'], 0x1307E4), 'load: saves from the other version')
     tpatch(0x81721, asm('call 0x81B51', 0x81721), asm('call 0x%X' % csym['ots_stub'], 0x81721), 'shoulder camera')
     # shoulder view: its own right-stick aim in place of the orbit, and the player's shots sent to the crosshair
     tpatch(0x72F4A, asm('jmp 0x%X' % ORB, 0x72F4A), asm('jmp 0x%X' % csym['ots_cam_stub'], 0x72F4A), 'shoulder aim')
@@ -2060,6 +2086,39 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
     print('cheats: %d bytes at 0x%X, %d at 0x%X' % (len(cheats), CHEAT_VA, len(cheats_far), CHEAT_FAR))
     import json
     json.dump(dict(chsym, SAVE_FN=A_['SAVE'], FOLDERS=8), open('cheat_sym.json', 'w'))
+
+    # ---- save lists (saves.c): 1.0 and 1.1 saves side by side, each kept as its own stock game keeps it ----
+    saves, ssym = compile_saves()
+    assert SAVE_VA + len(saves) <= NEW_VA + NEW_SZ, len(saves)
+    place(SAVE_VA, saves, 'save lists')
+    for va, stock, stub, what in (
+            (0x1307E4, 0x67066, 'save_stub', 'load: saves from the other version'),
+            (0x12FF2A, 0x66E74, 'write_stub', 'save: convert to the list being written'),
+            (0x13096C, 0x1612DF, 'cranesload_stub', 'load: crane buildings'), (0x1309DD, 0x510C9, 'phonesload_stub', 'load: payphone buildings'),
+            (0x130121, 0x161252, 'cranessave_stub', 'save: crane buildings'), (0x1301AC, 0x51069, 'phonessave_stub', 'save: payphone buildings'),
+            (0x12FCF1, 0x1927B0, 'sign_stub', 'sign a written save'), (0x130EE6, 0x1927B0, 'sign_stub', 'check a save'),
+            (0x1851B3, 0x182679, 'boot_stub', 'start-up: newest save of both lists'),
+            (0x8E1A3, 0x569ED, 'newgame_stub', 'new game list'), (0x8E344, 0x569ED, 'newgame_stub', 'new game list'),
+            (0x184BDB, 0x185B12, 'loadopen_stub', 'load page list'), (0x632A8, 0x186019, 'saveopen_stub', 'save screen list'),
+            (0x131462, 0x130EBA, 'slotcheck_stub', 'slot list: note each save version'),
+            (0x131501, 0x1995F8, 'date_stub', 'slot list: version and title ID'), (0x131548, 0x1995F8, 'date_stub', 'slot list: version and title ID'),
+            (0x185DC3, 0x1311C1, 'savedir_stub', '1.1 save folder')):
+        tpatch(va, asm('call 0x%X' % stock, va), asm('call 0x%X' % ssym[stub], va), what)
+    tables = ((0x2B2694, 0x184ED7, 'loadkeys_stub'), (0x2B263C, 0x185D7C, 'savekeys_stub'),
+              (0x2B26B4, 0x184FF4, 'loaddraw_stub'), (0x2B2640, 0x182E93, 'savedraw_stub'))
+    for at, stock, stub in tables:
+        o = rdata_off(at)
+        assert struct.unpack_from('<I', d, o)[0] == stock, ('menu table', hex(at))
+        struct.pack_into('<I', d, o, ssym[stub])
+    # the certificate names 1.1 as an alternate title, with its key, so the XDK will sign for it
+    c = struct.unpack_from('<I', d, 0x118)[0] - XBE_BASE
+    assert struct.unpack_from('<I', d, c + 8)[0] == 0x5454000F and not any(d[c + 0x5C:c + 0x9C])
+    struct.pack_into('<I', d, c + 0x5C, 0x54540073)
+    d[c + 0xD0:c + 0xE0] = KEY11
+    build.save_sym = ssym
+    import json
+    json.dump(dict(tables=tables, sym=ssym), open('save_sym.json', 'w'))
+    print('save lists: %d bytes at 0x%X' % (len(saves), SAVE_VA))
 
     # ---- full-screen tabbed Crystal Config menu (crystal_menu.c): replaces the old popup's drawing and input ----
     menu, sym = compile_menu(dict(SAVE_FN=A_['SAVE'], APPLY_FN=A_['APPLY'], TOGT_FN=A_['TOGT'], TOGS_FN=A_['TOGS'],

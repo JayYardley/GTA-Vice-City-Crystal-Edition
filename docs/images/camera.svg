@@ -1,0 +1,19 @@
+<svg xmlns='http://www.w3.org/2000/svg' width='1600' height='900' viewBox='0 0 1600 900' role='img' aria-label='MODERN CAMERA (image to come)'>
+<defs><linearGradient id='bg' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='#14061f'/><stop offset='.55' stop-color='#3a1259'/><stop offset='1' stop-color='#7a1f63'/></linearGradient><linearGradient id='gem' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='#d9a6ff'/><stop offset='1' stop-color='#5b1f9e'/></linearGradient></defs>
+<rect width='1600' height='900' rx='28' fill='url(#bg)'/>
+<g transform='rotate(-2 231 758)' opacity='0.27'><polygon points='231,676 262,721 256,820 231,840 206,820 200,721' fill='url(#gem)'/><polyline points='231,676 231,758 231,840' fill='none' stroke='#f3d9ff' stroke-opacity='.45' stroke-width='2'/></g>
+<g transform='rotate(-3 254 671)' opacity='0.56'><polygon points='254,598 282,638 276,726 254,744 232,726 226,638' fill='url(#gem)'/><polyline points='254,598 254,671 254,744' fill='none' stroke='#f3d9ff' stroke-opacity='.45' stroke-width='2'/></g>
+<g transform='rotate(10 66 668)' opacity='0.33'><polygon points='66,593 94,634 88,724 66,743 44,724 38,634' fill='url(#gem)'/><polyline points='66,593 66,668 66,743' fill='none' stroke='#f3d9ff' stroke-opacity='.45' stroke-width='2'/></g>
+<g transform='rotate(5 84 687)' opacity='0.61'><polygon points='84,623 108,658 103,735 84,751 65,735 60,658' fill='url(#gem)'/><polyline points='84,623 84,687 84,751' fill='none' stroke='#f3d9ff' stroke-opacity='.45' stroke-width='2'/></g>
+<g transform='rotate(21 88 609)' opacity='0.54'><polygon points='88,500 129,560 121,691 88,718 55,691 47,560' fill='url(#gem)'/><polyline points='88,500 88,609 88,718' fill='none' stroke='#f3d9ff' stroke-opacity='.45' stroke-width='2'/></g>
+<g transform='rotate(13 1464 523)' opacity='0.42'><polygon points='1464,422 1502,478 1494,599 1464,624 1434,599 1426,478' fill='url(#gem)'/><polyline points='1464,422 1464,523 1464,624' fill='none' stroke='#f3d9ff' stroke-opacity='.45' stroke-width='2'/></g>
+<g transform='rotate(1 1335 543)' opacity='0.28'><polygon points='1335,477 1360,513 1355,592 1335,609 1315,592 1310,513' fill='url(#gem)'/><polyline points='1335,477 1335,543 1335,609' fill='none' stroke='#f3d9ff' stroke-opacity='.45' stroke-width='2'/></g>
+<g transform='rotate(15 1514 709)' opacity='0.55'><polygon points='1514,594 1558,657 1548,795 1514,824 1480,795 1470,657' fill='url(#gem)'/><polyline points='1514,594 1514,709 1514,824' fill='none' stroke='#f3d9ff' stroke-opacity='.45' stroke-width='2'/></g>
+<g transform='rotate(-7 1530 737)' opacity='0.54'><polygon points='1530,521 1612,640 1595,899 1530,953 1465,899 1448,640' fill='url(#gem)'/><polyline points='1530,521 1530,737 1530,953' fill='none' stroke='#f3d9ff' stroke-opacity='.45' stroke-width='2'/></g>
+<g transform='rotate(8 1492 717)' opacity='0.52'><polygon points='1492,600 1536,664 1527,805 1492,834 1457,805 1448,664' fill='url(#gem)'/><polyline points='1492,600 1492,717 1492,834' fill='none' stroke='#f3d9ff' stroke-opacity='.45' stroke-width='2'/></g>
+<rect x='24' y='24' width='1552' height='852' rx='16' fill='none' stroke='#ff7ad9' stroke-opacity='.55' stroke-width='3' stroke-dasharray='18 14'/>
+<rect x='250' y='314' width='1100' height='210' rx='20' fill='#14061f' fill-opacity='.82'/>
+<text x='800' y='406' text-anchor='middle' fill='#fff' font-size='72' font-weight='700' letter-spacing='3' font-family='Segoe UI,Helvetica,Arial,sans-serif'>MODERN CAMERA</text>
+<text x='800' y='472' text-anchor='middle' fill='#ff9be3' font-size='34' font-family='Segoe UI,Helvetica,Arial,sans-serif'>Over-the-shoulder aiming</text>
+<text x='800' y='844' text-anchor='middle' fill='#d9a6ff' fill-opacity='.8' font-size='26' letter-spacing='8' font-family='Segoe UI,Helvetica,Arial,sans-serif'>IMAGE TO COME</text>
+</svg>

@@ -8,10 +8,10 @@ def check(n, c, d=''):
     if c: ok[0] += 1
     else: bad.append(n); print('FAIL  ' + n + ('  ' + str(d) if d != '' else ''))
 SET = {   # key: (tab, row, values left to right)
-    'resolution': (0, 1, [0, 1]), 'brightness': (0, 2, list(range(0, 257, 32))), 'radar': (0, 4, [0, 1, 2]), 'hud': (0, 3, [1, 0]),
-    'subtitles': (0, 5, [1, 0]), 'cutbars': (0, 6, [0, 1, 2]), 'camera': (3, 0, [0, 1]), 'shoulder': (3, 1, [0, 1]), 'speed': (3, 2, list(range(3, 28))),
+    'resolution': (0, 1, [0, 1]), 'brightness': (0, 2, list(range(0, 257, 32))), 'radar': (0, 4, [2, 1, 0]), 'hud': (0, 3, [0, 1]),
+    'subtitles': (0, 5, [0, 1]), 'cutbars': (0, 6, [2, 0, 1]), 'camera': (3, 0, [0, 1]), 'shoulder': (3, 1, [0, 1]), 'speed': (3, 2, list(range(3, 28))),
     'follow': (3, 3, list(range(1, 11))), 'fov': (3, 4, [70, 75, 80, 85, 90]), 'fps': (1, 0, [0, 1]), 'aa': (1, 1, [0, 1]), 'render': (2, 0, list(range(100, 181, 10))),
-    'ped': (2, 1, list(range(50, 201, 25))), 'traffic': (2, 2, [50, 75, 100, 125, 150]), 'trails': (None, None, [1, 0]), 'deadzone': (4, 0, [1, 0]),
+    'ped': (2, 1, list(range(50, 201, 25))), 'traffic': (2, 2, [50, 75, 100, 125, 150]), 'trails': (None, None, [1, 0]), 'deadzone': (4, 0, [0, 1]),
     'lighting': (1, 2, [0, 1]), 'colour': (1, 3, [0, 1]), 'blur': (1, 4, [0, 1]), 'raw0': (None, None, [1, 0]), 'raw1': (None, None, [1, 0]), 'raw2': (None, None, [1, 0])}
 INIKEY = dict(shoulder=(b'ShoulderCamera', 1), aa=(b'AntiAliasing', 1), fps=(b'Fps60', 1), camera=(b'ModernCamera', 1), speed=(b'CameraSpeed', 10), follow=(b'CameraFollow', 1), fov=(b'Fov', 1),
               render=(b'RenderDistance', 1), ped=(b'PedDensity', 1), traffic=(b'TrafficDensity', 1), trails=(b'Trails', 1), deadzone=(b'DeadzoneFix', 1),
@@ -50,7 +50,7 @@ def ini_matches(c, tag):
     m1 = int(re.search(rb'CutsceneBars=(\d)', f).group(1)); m2 = int(re.search(rb'Resolution=(\d)', f).group(1))
     check(tag + ': ini text equals what the game is using', not miss and m1 == st['cutbars'] and m2 == st['resolution'], (miss, m1, m2))
 def skeleton(f):                          # the file with every value blanked: comments, sections and layout must survive
-    f = re.sub(rb'(\r\n(?:AntiAliasing|ShoulderCamera|Fps60|ModernCamera|CameraSpeed|CameraFollow|Fov|RenderDistance|PedDensity|TrafficDensity|Trails|TrailsLighting|TrailsColour|TrailsBlur|Hud|Radar|DeadzoneFix|CutsceneBars|Resolution)=)\d+', rb'\1#', f)
+    f = re.sub(rb'(\r\n(?:AntiAliasing|ShoulderCamera|Fps60|ModernCamera|CameraSpeed|CameraFollow|Fov|RenderDistance|PedDensity|TrafficDensity|Trails|TrailsLighting|TrailsColour|TrailsBlur|Hud|Radar|DeadzoneFix|CutsceneBars|Resolution|CheatMenu)=)\d+', rb'\1#', f)
     return re.sub(rb'\r\nMod=[^\r\n]*\r\n.*?(?=\[Crystal\])', b'\r\nMod=#\r\n', f, count=1, flags=re.S)
 def cycle(c, tag, via='menu'):
     want = c.state(); before = screens(c); f = bytes(c.e.fileb)
