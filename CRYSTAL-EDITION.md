@@ -202,7 +202,7 @@ In the ini these live under `[Controls]`. Use `Default`, `A`, `B`, `X`, `Y`, `Bl
 3. Open **Mod Hub**, pick a pack, press **A**.
 4. Choose **Restart Game**.
 
-A pack lasts for one session. **Restart Game** keeps it loaded; after powering off or returning to the dashboard you're back in Vanilla.
+A pack lasts for one session. **Restart Game** keeps it loaded; after powering off or returning to the dashboard, you're back in Vanilla.
 
 </td>
 <td><img src="docs/crystal-edition/menu-modhub.png" alt="Mod Hub"></td>
@@ -233,7 +233,7 @@ A pack lasts for one session. **Restart Game** keeps it loaded; after powering o
 ## Credits and resources
 
 ### Crystal Edition
-**Jay** (KAINOS, [jayxbox.com](https://jayxbox.com)): project, design, direction and hardware testing.
+**Jay** ([jayxbox.com](https://jayxbox.com)): project, design, direction and hardware testing.
 
 AI was used to build much of the injected code for the patch under strict guidance. I take pride only in the parts that count. It's important that is made clear as I know there are those who are not comfortable with use of generative assistance, and deception is never my intention. Please do not use Crystal Edition if this is not something you support, but please know that I do these things for the community and never for profit.
 
@@ -246,10 +246,10 @@ AI was used to build much of the injected code for the patch under strict guidan
 | [reVC](https://github.com/mrxenginner/reVC) (the re3 team, led by aap), and [AltronMaxX's copy](https://github.com/AltronMaxX/reVC) | Guide to how the game works. The Xbox release differs, so everything was checked against the retail XBE |
 | **Jao12345**'s 60 FPS patch | Reference for the frame rate change |
 | **retroszur**'s HUD Fix patch | Reference for the ammo counter position |
-| **Soljah** | Thank you for keeping GTA alive on the original Xbox |
+| **SoLjAh-RGH** | Thank you for keeping GTA alive on the original Xbox |
 | [Cxbx-Reloaded](https://github.com/Cxbx-Reloaded/Cxbx-Reloaded) | Xbox graphics and kernel definitions, and early testing |
 | [XboxDev/xbedump](https://github.com/XboxDev/xbedump) | XBE file structure |
-| [XboxImageXploder](https://github.com/grimdoomer/XboxImageXploder) (grimdoomer) | Method for adding sections to an XBE |
+| [XboxImageXploder](https://github.com/grimdoomer/XboxImageXploder) (grimdoomer) | For pushing the letter and xploding sections to an XBE |
 
 ### Mod packs tried with Mod Hub
 | Pack | By |
@@ -258,7 +258,7 @@ AI was used to build much of the injected code for the patch under strict guidan
 | SH Exotica Biohazard | **gunby** (the wraith), building on the Biohazard Exotica mod by its original author |
 | Liberty City, Myriad Island, 10th Anniversary Edition | Their respective authors. If one is yours, get in touch to be named |
 
-The packs belong to the people who made them and are not distributed with Crystal Edition. Not every pack works fully.
+The packs belong to the people who made them and are not distributed with Crystal Edition. Not every pack works fully, and some packs were out of date when tested. I removed all files in the modpacks that didn't change compared to stock, and kept the folder hierarchy identical. Please do not ask me for these modpacks, they can be found online.
 
 ### Tools
 [Python](https://www.python.org) · [GCC and binutils](https://gcc.gnu.org) · [Keystone](https://www.keystone-engine.org) · [Capstone](https://www.capstone-engine.org) · [Unicorn](https://www.unicorn-engine.org) · [NumPy](https://numpy.org) · [Pillow](https://python-pillow.org) · [OpenCV](https://opencv.org) · [cairo](https://www.cairographics.org) · [librsvg](https://wiki.gnome.org/Projects/LibRsvg) · Poppins typeface (illustrations)
