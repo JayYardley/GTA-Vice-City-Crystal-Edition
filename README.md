@@ -76,7 +76,7 @@ There is a patch for each USA release. Pick the one whose CRC32 matches your `de
 
 USA 1.0 is the version Crystal is developed and tried on. The 1.1 port has been checked in emulation only, so reports are welcome. PAL and Japanese releases are not supported.
 
-Crystal Edition does not work on the Xbox 360, whose emulator applies its own patches and crashes the game.
+Crystal Edition does not work on the Xbox 360, whose emulator possibly invokes pathing issues.
 
 ## Hardware Requirements
 - A soft or hard modded original Xbox. No hardware mods are required.
@@ -104,7 +104,7 @@ Running from a disc image? Patch the XBE before building the image, and add the 
 
 ## FAQ
 **Q**: Which patch do I need? \
-**A**: Check the CRC32 of your `default.xbe` against the table. A patch made for one release will not fit another.
+**A**: Check the title ID of your `default.xbe` with https://jayxbox.com/Misc/XBE-Analyzer.php against the table. A patch made for one release has been shown to work in other revisions, with some caveats such as FMV skipping.
 
 **Q**: Do my old saves still work? \
 **A**: Saves stay in the game's own format, so the stock game can still read them. On the Load and Save screens, **White** switches between the `5454000F` and `54540073` lists, and each save shows its version.
