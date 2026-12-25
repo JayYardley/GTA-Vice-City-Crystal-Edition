@@ -119,7 +119,7 @@ Running from a disc image? Patch the XBE before building the image, and add the 
 **A**: No.
 
 ## Credits
-By **Jay** (KAINOS, [jayxbox.com](https://jayxbox.com)). Thanks to the reVC team, grimdoomer and the others listed in the [full credits](CRYSTAL-EDITION.md#credits-and-resources).
+By **Jay** ([jayxbox.com](https://jayxbox.com)). Thanks to the reVC team, grimdoomer and the others listed in the [full credits](CRYSTAL-EDITION.md#credits-and-resources).
 
 AI was used to build much of the injected code for the patch under strict guidance. I take pride only in the parts that count. It's important that is made clear as I know there are those who are not comfortable with use of generative assistance, and deception is never my intention. Please do not use Crystal Edition if this is not something you support, but please know that I do these things for the community and never for profit.
 
