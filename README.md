@@ -221,9 +221,9 @@ AI was used to build much of the injected code for the patch under strict guidan
 | Resource | Used for |
 |---|---|
 | [reVC](https://github.com/mrxenginner/reVC) (the re3 team, led by aap), and [AltronMaxX's copy](https://github.com/AltronMaxX/reVC) | Guide to how the game works. The Xbox release differs, so everything was checked against the retail XBE |
-| **Jao12345**'s 60 FPS patch | Reference for the frame rate change |
-| **retroszur**'s HUD Fix patch | Reference for the ammo counter position |
-| **SoLjAh-RGH** | Thank you for keeping GTA alive on the original Xbox |
+| **Jao12345**'s 60 FPS patch | Reference patch for the frame rate change |
+| **retroszur**'s HUD Fix patch | Reference patch for the ammo counter position |
+| **SoLjAh-RGH** | Thank you for keeping GTA alive, and for testing! |
 | [Cxbx-Reloaded](https://github.com/Cxbx-Reloaded/Cxbx-Reloaded) | Xbox graphics and kernel definitions, and early testing |
 | [XboxDev/xbedump](https://github.com/XboxDev/xbedump) | XBE file structure |
 | [XboxImageXploder](https://github.com/grimdoomer/XboxImageXploder) (grimdoomer) | For pushing the letter and xploding sections to an XBE |
