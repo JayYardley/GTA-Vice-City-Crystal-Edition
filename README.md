@@ -1,6 +1,6 @@
 # GTA: Vice City Crystal Edition
 
-Crystal Edition is a patch for the original Xbox version of *Grand Theft Auto: Vice City*. It keeps the game you remember and improves how it looks, moves and controls, with native 720p, 60 FPS, a modern camera and an in-game settings menu.
+Crystal Edition is a patch for the original Xbox version of *Grand Theft Auto: Vice City*. It keeps the game you remember and improves how it looks, moves and controls, with forced 720p, 60 FPS, a modern camera and an in-game settings menu.
 
 <p align="center"><img src="docs/images/hero.png" alt="GTA: Vice City Crystal Edition" width="100%"></p>
 
@@ -9,7 +9,7 @@ Crystal Edition is a patch for the original Xbox version of *Grand Theft Auto: V
 
 ## Features
 This patch adds the following to the game:
-- Native 720p, with the HUD, menus and effects laid out to match. 480p still works.
+- Forced 720p, with the HUD, menus and effects laid out to match. 480p still works.
 - A 60 FPS option that leaves game speed alone.
 - A modern right-stick camera, with an experimental over-the-shoulder view.
 - A redrawn HUD: radar, crosshair, weapon box, health, armour and wanted stars.
