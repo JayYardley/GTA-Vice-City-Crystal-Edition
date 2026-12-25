@@ -55,7 +55,7 @@ New radar ring with a crystal north marker, crosshair, player arrow, weapon box 
 | Files | A complete, good copy. Crystal reads your game files directly and does not use `GTA_VC.CAP.Final` or the Z: cache |
 | For 720p | HD cable or adapter, with 720p enabled in the dashboard |
 
-**Xbox 360 is not supported at present.** The 360's emulator applies its own patches at run time and the game crashes.
+**Xbox 360 is not supported at present.** The game crashes there, and the reason is currently unknown.
 
 ### Steps
 
