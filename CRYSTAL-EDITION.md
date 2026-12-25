@@ -234,7 +234,8 @@ A pack lasts for one session. **Restart Game** keeps it loaded; after powering o
 
 ### Crystal Edition
 **Jay** (KAINOS, [jayxbox.com](https://jayxbox.com)): project, design, direction and hardware testing.
-Built with help from **Claude** (Anthropic): patch code, artwork, tests and documentation.
+
+AI was used to build much of the injected code for the patch under strict guidance. I take pride only in the parts that count. It's important that is made clear as I know there are those who are not comfortable with use of generative assistance, and deception is never my intention. Please do not use Crystal Edition if this is not something you support, but please know that I do these things for the community and never for profit.
 
 ### The game
 *Grand Theft Auto: Vice City* was developed by **Rockstar North** and published by **Rockstar Games**. The Xbox version was brought across by **Rockstar Vienna**.
