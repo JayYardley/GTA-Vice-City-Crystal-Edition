@@ -2,7 +2,7 @@
 
 Crystal Edition is a patch for the original Xbox version of *Grand Theft Auto: Vice City*. It keeps the game you remember and improves how it looks, moves and controls, with native 720p, 60 FPS, a modern camera and an in-game settings menu.
 
-<p align="center"><img src="docs/images/hero.svg" alt="Crystal Edition" width="100%"></p>
+<p align="center"><img src="docs/images/hero.png" alt="GTA: Vice City Crystal Edition" width="100%"></p>
 
 > [!NOTE]
 > Crystal Edition is still in development. The current release is **v1.0**.
@@ -25,22 +25,21 @@ This patch adds the following to the game:
 
 Every setting is in the **Crystal Config** menu, and can also be edited in `E:\TDATA\5454000F\CrystalHD.ini`.
 
-<p align="center"><img src="docs/images/panorama.svg" alt="Vice City panorama" width="100%"></p>
-
 #### HD Resolution
 The stock game renders at 640x480. Crystal adds true 720p, chosen automatically when your console allows it, along with a calibration screen to line the HUD up with your TV. Optional anti-aliasing smooths edges at 720p for some frame rate.
 
-<p align="center"><img src="docs/images/hd.svg" alt="Stock 480p and Crystal 720p" width="100%"></p>
+<p align="center"><img src="docs/images/graphics.png" alt="Graphics tab" width="100%"></p>
 
 #### Crystal HUD
 New art for the radar ring and north marker, player arrow, crosshair, weapon and help boxes, digits, heart, armour and stars. Scopes are untouched, and a mod pack with its own HUD keeps it.
 
-<p align="center"><img src="docs/images/hud.svg" alt="Stock and Crystal HUD" width="100%"></p>
+<p align="center"><img src="docs/images/hud.png" alt="Illustration of the Crystal HUD" width="100%"></p>
+<p align="center"><sub>Illustration, not a screenshot.</sub></p>
 
 #### Camera and Controls
 Orbit freely with the right stick, set how fast it turns and how closely it follows, and widen the view up to 90. Pull back on foot and you keep running towards the camera while it swings round behind you. The over-the-shoulder aiming view is experimental and off by default. Any button on foot, in a vehicle or in an aircraft can be remapped.
 
-<p align="center"><img src="docs/images/camera.svg" alt="Modern camera" width="100%"></p>
+<p align="center"><img src="docs/images/camera.png" alt="Camera tab" width="100%"></p>
 
 To remap, open the **Controls** tab, pick On Foot, Vehicle or Aircraft, press **A** on an action and then the new button. If another action in that list already uses it, the two swap. **Reset to Default** restores all three lists. Sticks and Start can't be reassigned.
 
@@ -85,22 +84,21 @@ In the ini these live under `[Controls]`. Use `Default`, `A`, `B`, `X`, `Y`, `Bl
 #### A Busier, Deeper City
 Push render distance to 180%, pedestrians to 200% and traffic to 150%. All three start at the stock values.
 
-<p align="center"><img src="docs/images/world.svg" alt="Render distance comparison" width="100%"></p>
+<p align="center"><img src="docs/images/world.png" alt="World tab" width="100%"></p>
 
 #### Cutscenes
 Keep the original bars, use even bars sized for your screen, or turn them off. Subtitles get a translucent backing and sit low, inside the bar when there is one.
 
-<p align="center"><img src="docs/images/cutscene.svg" alt="Cutscene bars and subtitles" width="100%"></p>
-
 #### Cheat Menu
 Turn it on in Crystal Config, then click both sticks in game. The action slows while you browse. It is off by default.
 
-<p align="center"><img src="docs/images/cheats.svg" alt="Cheat menu" width="100%"></p>
+<p align="center"><img src="docs/images/cheats.png" alt="Cheat menu lists" width="100%"></p>
 
 #### Crystal Config
 One tabbed menu, reached from the pause menu's Display page.
 
-<p align="center"><img src="docs/images/menu.svg" alt="Crystal Config" width="100%"></p>
+<p align="center"><img src="docs/images/menu.png" alt="Crystal Config" width="100%"></p>
+<p align="center"><sub>Menu images are rendered from the build's own drawing code, not captured on a console.</sub></p>
 
 **Up / Down** moves, **Left / Right** changes a value, **A** selects, **LT / RT** switches tab and **B** goes back. Options marked **\*** apply after a restart. **Mod Hub** and **Restart Game** are at the bottom of every tab but Controls.
 
@@ -146,7 +144,7 @@ Switch between mod packs from inside the game. No packs are included.
 - A pack's own `default.xbe` is ignored, so changes made only inside it are not carried over.
 - Only use packs you trust, with Xbox-compatible scripts.
 
-<p align="center"><img src="docs/images/modhub.svg" alt="Mod Hub" width="100%"></p>
+<p align="center"><img src="docs/images/modhub.png" alt="Mod Hub" width="100%"></p>
 
 ## Compatibility
 There is a patch for each USA release. Pick the one whose CRC32 matches your `default.xbe`.
