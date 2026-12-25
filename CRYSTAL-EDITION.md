@@ -245,7 +245,7 @@ Built with help from **Claude** (Anthropic): patch code, artwork, tests and docu
 | [reVC](https://github.com/mrxenginner/reVC) (the re3 team, led by aap), and [AltronMaxX's copy](https://github.com/AltronMaxX/reVC) | Guide to how the game works. The Xbox release differs, so everything was checked against the retail XBE |
 | **Jao12345**'s 60 FPS patch | Reference for the frame rate change |
 | **retroszur**'s HUD Fix patch | Reference for the ammo counter position |
-| **Soljah** | Rev0 save file for compatibility checks |
+| **Soljah** | Thank you for keeping GTA alive on the original Xbox |
 | [Cxbx-Reloaded](https://github.com/Cxbx-Reloaded/Cxbx-Reloaded) | Xbox graphics and kernel definitions, and early testing |
 | [XboxDev/xbedump](https://github.com/XboxDev/xbedump) | XBE file structure |
 | [XboxImageXploder](https://github.com/grimdoomer/XboxImageXploder) (grimdoomer) | Method for adding sections to an XBE |
