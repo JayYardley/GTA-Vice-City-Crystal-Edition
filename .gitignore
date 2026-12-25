@@ -1,1 +1,7 @@
 __pycache__/
+
+# game files: keep your own copies here, never commit them
+source/
+*.xbe
+*.zip
+*.Final
