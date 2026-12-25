@@ -67,32 +67,24 @@ Put each pack in its own folder under `modpacks`, pick it in Mod Hub and restart
 <p align="center"><img src="docs/images/modhub.svg" alt="Mod Hub" width="100%"></p>
 
 ## Compatibility
-There is a patch for every release below. Pick the one whose CRC32 matches your `default.xbe`.
+There is a patch for each USA release. Pick the one whose CRC32 matches your `default.xbe`.
 
 | Release | Title ID | `default.xbe` CRC32 | Patch |
 |---|---|---|---|
 | USA 1.0 | `5454000F` | `83A9CDC8` | [1.0](patches/Vice%20City%20Crystal%20Edition%201.0.JMP) |
 | USA 1.1 | `54540073` | `72FFA66D` | [1.1](patches/Vice%20City%20Crystal%20Edition%201.1.JMP) |
-| PAL v3 | `5454000F` | `309C56DE` | [PAL v3](patches/Vice%20City%20Crystal%20Edition%20PAL%20v3.JMP) |
-| PAL v4 | `5454000F` | `0D4A03E4` | [PAL v4](patches/Vice%20City%20Crystal%20Edition%20PAL%20v4.JMP) |
-| PAL v5 | `5454000F` | `65C09A95` | [PAL v5](patches/Vice%20City%20Crystal%20Edition%20PAL%20v5%205454000F.JMP) |
-| PAL v5 | `54540073` | `5ACBD11C` | [PAL v5](patches/Vice%20City%20Crystal%20Edition%20PAL%20v5%2054540073.JMP) |
-| PAL v7 | `54540073` | `11ECC6CE` | [PAL v7](patches/Vice%20City%20Crystal%20Edition%20PAL%20v7.JMP) |
-| JPN v2 | `54540073` | `4D66BBDE` | [JPN v2](patches/Vice%20City%20Crystal%20Edition%20JPN%20v2.JMP) |
 
-USA 1.0 is the version Crystal is developed and tried on. The others are ports that have been checked in emulation only, so reports are welcome.
+USA 1.0 is the version Crystal is developed and tried on. The 1.1 port has been checked in emulation only, so reports are welcome. PAL and Japanese releases are not supported.
 
 Crystal Edition does not work on the Xbox 360, whose emulator applies its own patches and crashes the game.
 
 ## Hardware Requirements
 - A soft or hard modded original Xbox. No hardware mods are required.
-- For 720p: a component or HD cable or adapter, with 720p enabled on the console. PAL consoles don't offer HD modes from the stock dashboard.
+- For 720p: a component or HD cable or adapter, with 720p enabled on the console.
 - A 128MB RAM upgrade is optional. It is used when present and needs a BIOS that supports it.
 
 ## Known Issues/Limitations
-- Ports other than USA 1.0 have not been run on a console.
-- Crystal's own menus are in English on every release.
-- Save compatibility between releases is checked for USA 1.0 and 1.1. PAL and Japanese saves are untested.
+- The USA 1.1 port has not been run on a console.
 - The stock controller diagram still shows the preset layout after remapping.
 - The helicopter gun camera can jitter.
 - Not every mod pack works, and a pack's own `default.xbe` is ignored.
@@ -118,7 +110,7 @@ Running from a disc image? Patch the XBE before building the image, and add the 
 **A**: Saves stay in the game's own format, so the stock game can still read them. On the Load and Save screens, **White** switches between the `5454000F` and `54540073` lists, and each save shows its version.
 
 **Q**: Where are the settings kept? \
-**A**: In `E:\TDATA\5454000F\CrystalHD.ini` on every release. Delete it to get the defaults back.
+**A**: In `E:\TDATA\5454000F\CrystalHD.ini` on both releases. Delete it to get the defaults back.
 
 **Q**: Do I need other files or tools on the console? \
 **A**: No. It is one `default.xbe` with your own game files.

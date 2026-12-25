@@ -12,7 +12,7 @@
 
 **Crystal Edition** is a patched executable for *Grand Theft Auto: Vice City* on the original Xbox. It keeps the game you remember and improves how it looks, moves and controls. One `default.xbe`, your own game files.
 
-> **In development.** The current build is **P103**. USA 1.0 is the version it is developed on; USA 1.1, PAL and Japanese builds are ports checked in emulation only. See the [readme](README.md#compatibility) for the patch for each release.
+> **In development.** The current build is **P103**. USA 1.0 is the version it is developed on; USA 1.1 is a port checked in emulation only. See the [readme](README.md#compatibility) for the patch for each release.
 
 ---
 
@@ -51,7 +51,7 @@ New radar ring with a crystal north marker, crosshair, player arrow, weapon box 
 | | |
 |---|---|
 | Console | Original Xbox able to run homebrew |
-| Game | A USA, PAL or Japanese release listed in the [compatibility table](README.md#compatibility), with its matching patch |
+| Game | A USA release listed in the [compatibility table](README.md#compatibility), with its matching patch |
 | Files | A complete, good copy. Crystal reads your game files directly and does not use `GTA_VC.CAP.Final` or the Z: cache |
 | For 720p | HD cable or adapter, with 720p enabled in the dashboard |
 

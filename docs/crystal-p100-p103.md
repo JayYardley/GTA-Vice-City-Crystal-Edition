@@ -13,6 +13,7 @@ Emulator-tested only; none of these has run on a console.
 - PAL v3, v4, v5 (both title IDs), v7 and Japanese v2 builds, plus patches for all eight releases in `patches/`.
 
 ## PAL and Japanese ports
+- Dropped the same day: they aren't HD regions. Their patches were removed; the tools and stock XBEs stay.
 - Built by `tools/crystal/build_intl.sh <crystal-1.0.xbe> <outdir>`; stock XBEs are in `source/Intl`.
 - 1.0 to target and 1.1 to target instruction alignments (about 99% match). The 1.1 port's hand-made changes are
   carried across through the second one.
