@@ -5,7 +5,7 @@ Crystal Edition is a patch for the original Xbox version of *Grand Theft Auto: V
 <p align="center"><img src="docs/images/hero.png" alt="GTA: Vice City Crystal Edition" width="100%"></p>
 
 > [!NOTE]
-> Crystal Edition is still in development. The current release is **v1.0**.
+> Crystal Edition is still in development. The current release is **1.0**.
 
 ## Features
 This patch adds the following to the game:
@@ -20,7 +20,7 @@ This patch adds the following to the game:
 - Full controller remapping and a fix for sticks that can't reach a full diagonal.
 - Mod Hub, for switching between mod packs.
 - Extra streaming memory on consoles with 128MB of RAM.
-- Saves that move between version 1.0 and 1.1.
+- Saves that move between the `5454000F` and `54540073` releases.
 - A fix for the stray dot before a capital **M**, a bug in the game's own font data.
 
 Every setting is in the **Crystal Config** menu, and can also be edited in `E:\TDATA\5454000F\CrystalHD.ini`.
@@ -147,14 +147,14 @@ Switch between mod packs from inside the game. No packs are included.
 <p align="center"><img src="docs/images/modhub.png" alt="Mod Hub" width="100%"></p>
 
 ## Compatibility
-There is a patch for each USA release. Pick the one whose CRC32 matches your `default.xbe`.
+There is a patch for each NTSC release. Pick the one whose CRC32 matches your `default.xbe`.
 
 | Release | Title ID | `default.xbe` CRC32 | Patch |
 |---|---|---|---|
-| USA 1.0 | `5454000F` | `83A9CDC8` | [1.0](patches/Vice%20City%20Crystal%20Edition%201.0.JMP) |
-| USA 1.1 | `54540073` | `72FFA66D` | [1.1](patches/Vice%20City%20Crystal%20Edition%201.1.JMP) |
+| NTSC | `5454000F` | `83A9CDC8` | [Patch](patches/Grand%20Theft%20Auto%20-%20Vice%20City%205454000F%20%7B720p%7D%20%28NTSC%29%20%5BJay%5D.JMP) |
+| NTSC | `54540073` | `72FFA66D` | [Patch](patches/Grand%20Theft%20Auto%20-%20Vice%20City%2054540073%20%7B720p%7D%20%28NTSC%29%20%5BJay%5D.JMP) |
 
-USA 1.0 is the version Crystal is developed and tried on. The 1.1 port has been checked in emulation only, so reports are welcome. PAL and Japanese releases are not supported.
+`5454000F` is the version Crystal is developed and tried on. The `54540073` port has been checked in emulation only, so reports are welcome. PAL and Japanese releases are not supported.
 
 Crystal Edition does not work on the Xbox 360. The reason is currently unknown.
 
@@ -165,7 +165,7 @@ Crystal Edition does not work on the Xbox 360. The reason is currently unknown.
 - A 128MB RAM upgrade is optional. It is used when present and needs a BIOS that supports it.
 
 ## Known Issues/Limitations
-- The USA 1.1 port has not been run on a console.
+- The `54540073` port has not been run on a console.
 - The stock controller diagram still shows the preset layout after remapping.
 - The helicopter gun camera can jitter.
 - Not every mod pack works, and a pack's own `default.xbe` is ignored.

@@ -4,7 +4,7 @@ game-title=Grand Theft Auto - Vice City
 region=All Regions
 version=5454000F (TT-015) {83A9CDC8}
 author=Jay
-notes=Crystal Edition v1.0 for game version 1.0.<br>Apply to an unpatched default.xbe.
+notes=Crystal Edition 1.0 for 5454000F (NTSC).<br>Apply to an unpatched default.xbe.
 #Crystal Edition
 0x10C:00206200840100006507873F8401010023000000000F010003
 #Crystal Edition
