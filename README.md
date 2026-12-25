@@ -26,7 +26,7 @@ This patch adds the following to the game:
 Every setting is in the **Crystal Config** menu, and can also be edited in `E:\TDATA\5454000F\CrystalHD.ini`.
 
 #### HD Resolution
-The stock game renders at 640x480. Crystal adds true 720p, chosen automatically when your console allows it, along with a calibration screen to line the HUD up with your TV. Optional anti-aliasing smooths edges at 720p for some frame rate.
+The stock game renders at 640x480. Crystal adds true 720p, chosen automatically when your console allows it, along with a calibration screen to line the HUD up with your TV, especially useful if you are running more modern aspect ratios. Optional anti-aliasing smooths edges at 720p for some frame rate.
 
 <p align="center"><img src="docs/images/graphics.png" alt="Graphics tab" width="100%"></p>
 
