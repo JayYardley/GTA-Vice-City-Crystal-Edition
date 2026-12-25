@@ -90,7 +90,7 @@ Push render distance to 180%, pedestrians to 200% and traffic to 150%. All three
 Keep the original bars, use even bars sized for your screen, or turn them off. Subtitles get a translucent backing and sit low, inside the bar when there is one.
 
 #### Cheat Menu
-Turn it on in Crystal Config, then click both sticks in game. The action slows while you browse. It is off by default.
+Turn it on in Crystal Config, then click both sticks in game. The game speed slows while you browse. It is off by default.
 
 <p align="center"><img src="docs/images/cheats.png" alt="Cheat menu lists" width="100%"></p>
 
