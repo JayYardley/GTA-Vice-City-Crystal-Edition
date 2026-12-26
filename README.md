@@ -5,7 +5,7 @@ Crystal Edition is a patch for the original Xbox version of *Grand Theft Auto: V
 <p align="center"><img src="docs/images/hero.png" alt="GTA: Vice City Crystal Edition" width="100%"></p>
 
 > [!NOTE]
-> Crystal Edition is still in development. The current release is **1.0**.
+> Crystal Edition is still being tested. The current release is **1.05**.
 
 ## Features
 This patch adds the following to the game:
