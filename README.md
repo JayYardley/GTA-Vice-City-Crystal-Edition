@@ -9,24 +9,24 @@ Crystal Edition is a patch for the original Xbox version of *Grand Theft Auto: V
 
 ## Features
 This patch adds the following to the game:
-- Forced 720p, with the HUD, menus and effects laid out to match. 480p still works.
-- A 60 FPS option that leaves game speed alone.
+- Forced 720p (Optional), with the HUD, menus and screen effects all catering to the larger resolution.
+- 60 FPS that doesn't break animations/physics/timers.
 - A modern right-stick camera, with an experimental over-the-shoulder view.
 - A redrawn HUD: radar, crosshair, weapon box, health, armour and wanted stars.
-- Even cutscene bars for your aspect ratio and boxed, readable subtitles.
+- Evened cutscene bars for your aspect ratio and boxed, readable subtitles.
 - Sliders for field of view, render distance, pedestrian density and traffic density.
-- The stock Trails effect split into Rich Lighting, Colour Boost and Motion Blur.
-- An in-game cheat menu for vehicles, skins, weather and more.
-- Full controller remapping and a fix for sticks that can't reach a full diagonal.
+- The stock "Trails" effect split into Rich Lighting, Colour Boost and Motion Blur.
+- An in-game cheat menu overlay for all built in cheat codes. Button combos still work.
+- Full controller remapping and a fix for modern analog sticks that can't reach a full diagonal (walking diagonally).
 - Mod Hub, for switching between mod packs.
 - Extra streaming memory on consoles with 128MB of RAM.
-- Saves that move between the `5454000F` and `54540073` releases.
-- A fix for the stray dot before a capital **M**, a bug in the game's own font data.
+- Universal save game system that moves between the `5454000F` and `54540073` releases without corruption.
+- Many various QoL fixes for bugs that don't harm the authentic vanilla core gameplay.
 
 Every setting is in the **Crystal Config** menu, and can also be edited in `E:\TDATA\5454000F\CrystalHD.ini`.
 
 #### HD Resolution
-The stock game renders at 640x480. Crystal adds true 720p, chosen automatically when your console allows it, along with a calibration screen to line the HUD up with your TV, especially useful if you are running more modern aspect ratios. Optional anti-aliasing smooths edges at 720p for some frame rate.
+The stock game renders at 640x480. Crystal adds true 720p, chosen automatically when your console allows it, along with a calibration screen to line the HUD up with your TV, especially useful if you are running more modern aspect ratios. Optional anti-aliasing smooths edges at 720p at the cost of significant frame rate.
 
 <p align="center"><img src="docs/images/graphics.png" alt="Graphics tab" width="100%"></p>
 
