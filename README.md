@@ -36,10 +36,14 @@ New art for the radar ring and north marker, player arrow, crosshair, weapon and
 <p align="center"><img src="docs/images/hud.png" alt="Illustration of the Crystal HUD" width="100%"></p>
 <p align="center"><sub>Illustration, not a screenshot.</sub></p>
 
-New frame textures for equipped items/weapons to freshen things up a bit. These textures are embedded inside the patched xbe (atlas textures), and the real in-game models were used as loose references where possible.
-Modpacks that use custom frames will override these by default. If a modpack does not contain override textures, they will default to this.
+New frame textures for equipped items/weapons to freshen things up a bit.
+In-game models were used as loose references where possible.
 
 <p align="center"><img src="docs/images/tools.jpg" alt="3D wireframe models from source files" width="100%"></p>
+<p align="center"><img src="docs/images/tools compared.png" alt="" width="100%"></p>
+
+> These textures are embedded inside the patched xbe (atlas textures).
+Modpacks that use custom frames will override these by default. If a modpack does not contain override textures, they will default to this.
 
 #### Camera and Controls
 Orbit freely with the right stick, set how fast it turns and how closely it follows, and widen the view up to 90. Pull back on foot and you keep running towards the camera while it swings round behind you. The over-the-shoulder aiming view is experimental and off by default. Any button on foot, in a vehicle or in an aircraft can be remapped.
