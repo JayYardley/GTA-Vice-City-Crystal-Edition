@@ -91,7 +91,7 @@ def compile_menu(defs, extern=()):
                                '-fno-asynchronous-unwind-tables', '-fno-tree-loop-distribute-patterns', '-fcf-protection=none',
                                '-march=pentium3', '-mfpmath=387', '-mno-sse', '-mno-mmx', '-mpreferred-stack-boundary=2',
                                '-fno-math-errno', '-Wall', '-Werror'] + ['-D%s=0x%Xu' % kv for kv in defs.items()] + ['-c', src, '-o', o])
-        open(ld, 'w').write('SECTIONS { . = 0x%X; .m : { *(.text*) *(.rodata*) *(.data*) *(.bss*) *(COMMON) } '
+        open(ld, 'w').write('SECTIONS { .m 0x%X : SUBALIGN(4) { *(.text*) *(.rodata*) *(.data*) *(.bss*) *(COMMON) } '   # nothing here needs more than 4
                             '/DISCARD/ : { *(.note*) *(.comment) *(.eh_frame) } }\n'
                             'ASSERT(ADDR(.m) == 0x%X, "MENU_VA is not aligned enough: the code would not be where it was linked for")\n' % (MENU_VA, MENU_VA))
         size = subprocess.check_output(['size', '-A', o], text=True)

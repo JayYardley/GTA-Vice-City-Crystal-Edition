@@ -80,4 +80,28 @@ for name, kw in (('still opening', dict(popup=1)), ('Start not down', dict(now=0
                  ('menu already gone', dict(open_=0)), ('front end, not paused', dict(paused=0)), ('credits rolling', dict(credits=1)),
                  ('Start cancelling a button capture', dict(busy=1))):
     start(**kw); check('nothing: ' + name, st == [], st)
+
+# ---------------------------------------------------------------- against the game's own opening code, A not held
+def real(pad=0, frames=0):
+    e = game(); scene(e); entry = tgt(e, 0x5D50F6)
+    for a, v in ((0x5D4080, 1), (0x5D4070, 0), (0x5D4074, pad), (0x5D4410, 0x28), (0x5D4230, 0), (0x5D4418, 0x2D0),
+                 (0x5D4414, 0x500), (0x5D441C, 0x3C), (0x5D408C, 0), (0x5A5218, 6), (0x5A521C, 6)):
+        e.w32(a, v)
+    e.w8(0x600FF0, 0); e.w8(0x600FF1, 0)
+    ret = lambda v: (lambda e: e.uc.reg_write(UC_X86_REG_EAX, v))
+    e.fn[0x5D56C2] = ret(1)                                  # the row check
+    e.fn[0x5D851A] = ret(1); e.fn[0x5D8F4B] = ret(1)         # the popup's resources
+    e.fn[tgt(e, 0x5D5E90)] = ret(1)                          # filling in the new popup
+    e.fn[0x5D52EB] = ret(0)
+    e.call(entry, max_ins=40000)
+    first = e.r32(0x5D4230)
+    if frames:                      # later frames as the game's reader leaves them once A is up
+        for _ in range(frames):
+            e.w32(0x5D4080, 1); e.w32(0x5D4070, 0); e.w32(0x5D4074, 0); e.w32(0x5D407C, 0)
+            e.call(entry, max_ins=40000)
+        return e.r32(0x5D4230)
+    return first
+check('the game itself opens Crystal Config on the first live frame, with no button held', real() == 1, real())
+check('... and with A still held from the press before', real(0x10) == 1, real(0x10))
+check('... and it stays up, ready for input, over the next frames', real(frames=3) == 2, real(frames=3))
 print('ALL PASS', n_ok)

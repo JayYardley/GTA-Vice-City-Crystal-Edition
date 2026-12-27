@@ -208,7 +208,8 @@ __attribute__((used)) void dsp_auto(void)
     else if (!live) { if (DSP_STEP && ++DSP_AWAY > 8) { DSP_STEP = 0; DSP_AWAY = 0; } }
     else {
         DSP_AWAY = 0;
-        if (DSP_STEP == 0) { U32(0x5D4070) = 4; DSP_STEP = 1; }
+        if (DSP_STEP == 0) {            /* opening takes A both noted and held: the pad's own A is long released */
+            U32(0x5D4070) = 4; U32(0x5D4074) = 0x10; DSP_STEP = 1; }
         else if (DSP_STEP == 2) {
             DSP_STEP = 3;                   /* 0x1832E8: the menu's own button routine; 5 is B */
             __asm__ volatile("pushal\n push $0x80\n mov $5, %%edx\n mov $0x5A4B68, %%eax\n"
