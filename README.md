@@ -156,8 +156,6 @@ There is a patch for each NTSC release. Pick the one whose CRC32 matches your `d
 
 `5454000F` is the version Crystal is developed and tried on. The `54540073` port has been checked in emulation only, so reports are welcome. PAL and Japanese releases are not supported.
 
-Crystal Edition does not work on the Xbox 360. The reason is currently unknown.
-
 ## Hardware Requirements
 - A soft or hard modded original Xbox. No hardware mods are required.
 - A complete, good copy of the game. Crystal reads your game files directly and does not use `GTA_VC.CAP.Final` or the Z: cache.
@@ -169,6 +167,7 @@ Crystal Edition does not work on the Xbox 360. The reason is currently unknown.
 - Not every mod pack works, and a pack's own `default.xbe` is ignored. Modpacks have been noted to have problems that are not caused by this patch.
 - Calibration screen is still not 1:1 with actual in-game HUD. Some representations are either the wrong font and colour, or they don't match the exact positions. The item highlighter also needs work.
 - Having Anti-aliasing enabled during fog effects, (e.g Malibu club, pole position club), absolutely tanks FPS.
+- Crystal Edition does not work on the Xbox 360. The reason is currently unknown. Emulation is also to be considered unsupported.
 
 ## Installation
 > [!IMPORTANT]
