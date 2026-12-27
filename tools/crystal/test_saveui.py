@@ -148,6 +148,9 @@ for data, came in ((0, 0), (1, 1)):
     check('new game on 1.%d data belongs to the 1.%d list' % (data, data), g.log == [('init',)] and g.e.r8(S['game_list']) == came)
     g.e.w8(S['view'], 1 - came); got = g.run('loadopen_stub', ecx=PAGE)
     check('1.%d: Load Game opens on that list' % data, g.view() == came and got[-2:] == ['enumerate', 'open load'], got)
+    g.page(number=8); g.e.w8(S['view'], 1 - came); got = g.run('loadopen_stub', ecx=PAGE)
+    check('1.%d: the menu sending it again at slot 1 keeps the list on screen' % data,
+          g.view() == 1 - came and got[-2:] == ['enumerate', 'open load'], (g.view(), got))
     g.e.w8(S['view'], 1 - came); got = g.run('saveopen_stub', eax=PAGE)
     check('1.%d: the save screen opens on that list' % data, g.view() == came and got[-1] == 'open save'
           and g.root() == ('U:\\', 'V:\\54540073\\')[came], got)

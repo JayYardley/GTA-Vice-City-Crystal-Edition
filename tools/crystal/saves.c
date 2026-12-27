@@ -422,9 +422,11 @@ static __attribute__((used)) void load_keys(u32 page)
     if (hit && U8(page + 0x4C) && I32(page + 0x6B0) == 8 && I32(page + 0x6B8) < 0 && !dialog_open())
         switch_list(page, 0x185A3B);
 }
-static __attribute__((used)) void load_opened(void)           /* going into Load Game: start on the game's list */
+/* Going into Load Game: start on the game's list.  The menu sends the same event again whenever the cursor climbs
+ * back to slot 1, so once the page is already up (8) the list being looked at stays. */
+static __attribute__((used)) void load_opened(u32 page)
 {
-    set_view(game_list);
+    if (I32(page + 0x6B0) != 8) set_view(game_list);
     enumerate();
 }
 /* the save screen, every frame */
@@ -435,6 +437,45 @@ static __attribute__((used)) void save_keys(u32 page)
         switch_list(page, 0x186055);
 }
 static __attribute__((used)) void save_opened(void) { set_view(game_list); }   /* it lists the slots itself */
+
+/* ------------------------------------------------------------------------------------------------ date lines */
+/* A row's date line now carries the version and title ID, and from 90 units along it runs off the panel: while the page
+ * is drawn it starts just in from the name above it.  A page holds 8 rows of 0x34 bytes: the name's objects, then the
+ * date's, each a vector (+4 first, +8 end).  An object's x is its matrix's 13th number; +8 bit 1 says it moved. */
+#define DATE_BACK 80.0f                      /* the menu is 640 units wide */
+static u32 moved[16];
+static float moved_x[16];
+static int moved_n;
+
+static void dates_left(u32 rows)
+{
+    int i;
+    u32 from, to, o;
+    moved_n = 0;
+    for (i = 0; i < 8; i++, rows += 0x34) {
+        from = U32(rows + 0x10 + 4);
+        to = U32(rows + 0x10 + 8);
+        if (!from || to - from > 8) continue;           /* (at most two: the text and its copy) */
+        for (; from < to && moved_n < 16; from += 4) {
+            o = U32(from);
+            moved[moved_n] = o;
+            moved_x[moved_n++] = F32(o + 0x40);
+            F32(o + 0x40) -= DATE_BACK;
+            U32(o + 8) |= 2;
+        }
+    }
+}
+static void dates_back(void)
+{
+    while (moved_n) {
+        u32 o = moved[--moved_n];
+        F32(o + 0x40) = moved_x[moved_n];
+        U32(o + 8) |= 2;
+    }
+}
+/* only while the rows are on screen: on the pause menu's other tabs the lists can still name what has gone */
+static __attribute__((used)) void load_rows(u32 page) { if (U8(page + 0x4C) && I32(page + 0x6B0) == 8) dates_left(page + 0x140); }
+static __attribute__((used)) void save_rows(u32 page) { if (U8(page + 0x4C)) dates_left(page + 0x70); }
 
 /* ------------------------------------------------------------------------------------------------ label */
 static void label(void)
@@ -472,10 +513,12 @@ static void label(void)
 }
 static __attribute__((used)) void load_label(u32 page)
 {
+    dates_back();
     if (U8(page + 0x4C) && I32(page + 0x6B0) == 8 && !dialog_open()) label();
 }
 static __attribute__((used)) void save_label(u32 page)
 {
+    dates_back();
     if (U8(page + 0x4C) && !dialog_open()) label();
 }
 
@@ -540,7 +583,7 @@ __asm__(
 
     ".globl loadopen_stub\n"        /* replaces: call 0x185B12 (ecx = the pause menu) */
     "loadopen_stub:\n"
-    "  pushal\n  cld\n  call load_opened\n  popal\n  push $0x185B12\n  ret\n"
+    "  pushal\n  cld\n  push %ecx\n  call load_opened\n  add $4,%esp\n  popal\n  push $0x185B12\n  ret\n"
 
     ".globl saveopen_stub\n"        /* replaces: call 0x186019 (eax = the save screen) */
     "saveopen_stub:\n"
@@ -555,10 +598,12 @@ __asm__(
     "  pushal\n  cld\n  push %ecx\n  call save_keys\n  add $4,%esp\n  popal\n  push $0x185D7C\n  ret\n"
     ".globl loaddraw_stub\n"
     "loaddraw_stub:\n"
+    "  pushal\n  cld\n  push %ecx\n  call load_rows\n  add $4,%esp\n  popal\n"
     "  push %ecx\n  movl $0x184FF4, %eax\n  call *%eax\n  pop %ecx\n"
     "  pushal\n  cld\n  push %ecx\n  call load_label\n  add $4,%esp\n  popal\n  ret\n"
     ".globl savedraw_stub\n"
     "savedraw_stub:\n"
+    "  pushal\n  cld\n  push %ecx\n  call save_rows\n  add $4,%esp\n  popal\n"
     "  push %ecx\n  movl $0x182E93, %eax\n  call *%eax\n  pop %ecx\n"
     "  pushal\n  cld\n  push %ecx\n  call save_label\n  add $4,%esp\n  popal\n  ret\n"
 

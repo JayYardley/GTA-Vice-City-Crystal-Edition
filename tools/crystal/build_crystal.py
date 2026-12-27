@@ -12,16 +12,16 @@ Options are appended to CrystalHD.ini after the stock 0x1F70 bytes (the stock sa
 The stock [Config] header is untouched (Resolution= is 0/1 again), so the stock validators/loaders are unchanged.
 Runtime state: FLG (bit1 = 60 FPS, bit2 = modern, bit3 = stick boost) and SPDB (speed/10) in the tail of .crmods.
 """
-import hashlib, math, struct, sys
+import hashlib, math, os, struct, sys
 from keystone import Ks, KS_ARCH_X86, KS_MODE_32
 
 XBE_BASE, CR_VA, CR_RAW, CR_SZ = 0x10000, 0x5D5000, 0x2EE000, 0x18000
 ks = Ks(KS_ARCH_X86, KS_MODE_32)
 FLG, SPDB, SBUF, TENTH = 0x600F40, 0x600F41, 0x600F10, 0x5ECF50
 FOVB, FOLB = 0x600F42, 0x600F43   # field of view in degrees; camera follow 1..10
-RDB, PDB = 0x600F44, 0x600F45     # render distance 100..180 percent; pedestrian density 50..200 percent
-TDB = 0x600F46                    # traffic density 50..150 percent
-MENU_VA = 0x627800                # the full-screen Crystal Config menu (crystal_menu.c), at the top of .crx
+RDB, PDB = 0x600F44, 0x600F45     # render distance 100..200 percent; pedestrian density 0..200 percent
+TDB = 0x600F46                    # traffic density 0..200 percent
+MENU_VA = 0x6276A0                # the full-screen Crystal Config menu (crystal_menu.c), at the top of .crx
 INI_OFS = 0x1FAA         # Crystal options are appended to CrystalHD.ini after the stock sections (stock size 0x1F70)
 TAIL_LO, TAIL_HI = 0x601000, 0x606000
 
@@ -31,12 +31,15 @@ def asm(code, addr):
     return bytes(enc)
 
 
-NEW_VA, NEW_SZ = 0x601000, 0x31000
+NEW_VA, NEW_SZ = 0x601000, 0x60000
 RAM_STREAM, RAM_CARS = 48 << 20, 18     # streaming budget and car models kept loaded when there is more than 64MB
 CTL_VA = 0x620E00          # controller mapping (controls.c), above the radar in .crx
 DEF_VA = 0x624800          # first-run CrystalHD.ini image, at the top of .crx
 CHEAT_VA, CHEAT_END = 0x606000, 0x609F00   # the cheat menu (cheats.c); its settings sit at 0x609FF0
 CHEAT_FAR = 0x62DA00       # the part of it that no longer fits there, above the Crystal Config menu
+WPN_VA = 0x633000         # wpn.c (part of the radar build)
+HD_VA = 0x637000          # the redrawn weapon icons (hd_art.bin, read by wpn.c); data only, to the end of .crx
+MUF_VA = 0x632000         # the cheat menu's sound muffle and its memory (cheats.c)
 SAVE_VA = 0x62E000        # the two save lists (saves.c), in the last pages of .crx
 KEY11 = bytes.fromhex('9975de4365166cd69b6b87c8f41c431d')   # 1.1's certificate signature key, for the 1.1 save list
 RADAR_VA = 0x60A000      # crystal radar code and art (radar.c, radar_atlas.h), in the upper part of .crx
@@ -89,7 +92,8 @@ def compile_menu(defs, extern=()):
                                '-march=pentium3', '-mfpmath=387', '-mno-sse', '-mno-mmx', '-mpreferred-stack-boundary=2',
                                '-fno-math-errno', '-Wall', '-Werror'] + ['-D%s=0x%Xu' % kv for kv in defs.items()] + ['-c', src, '-o', o])
         open(ld, 'w').write('SECTIONS { . = 0x%X; .m : { *(.text*) *(.rodata*) *(.data*) *(.bss*) *(COMMON) } '
-                            '/DISCARD/ : { *(.note*) *(.comment) *(.eh_frame) } }\n' % MENU_VA)
+                            '/DISCARD/ : { *(.note*) *(.comment) *(.eh_frame) } }\n'
+                            'ASSERT(ADDR(.m) == 0x%X, "MENU_VA is not aligned enough: the code would not be where it was linked for")\n' % (MENU_VA, MENU_VA))
         size = subprocess.check_output(['size', '-A', o], text=True)
         for line in size.splitlines():
             if line.startswith(('.data', '.bss')):
@@ -138,15 +142,16 @@ def compile_cheats(defs):
                                '-fno-math-errno', '-Wall', '-Werror'] + ['-D%s=0x%X' % kv for kv in defs.items()]
                               + ['-c', src, '-o', o])
         open(ld, 'w').write('SECTIONS { .far 0x%X : { *(.text.far) } '
+                            '.muf 0x%X : { *(.text.muf) *(.muf.bss) BYTE(0) } '
                             '.m 0x%X : { *(.entry) *(.text*) *(.rodata*) *(.data*) *(.bss*) *(COMMON) BYTE(0) } '
-                            '/DISCARD/ : { *(.note*) *(.comment) *(.eh_frame) } }\n' % (CHEAT_FAR, CHEAT_VA))
+                            '/DISCARD/ : { *(.note*) *(.comment) *(.eh_frame) } }\n' % (CHEAT_FAR, MUF_VA, CHEAT_VA))
         subprocess.check_call(['ld', '-m', 'elf_i386', '-T', ld, '--build-id=none', '-e', '0x%X' % CHEAT_VA, o, '-o', elf])
         parts = []
-        for sec in ('.m', '.far'):
+        for sec in ('.m', '.far', '.muf'):
             subprocess.check_call(['objcopy', '-O', 'binary', '-j', sec, elf, out])
             parts.append(open(out, 'rb').read())
         sym = {f[2]: int(f[0], 16) for f in (l.split() for l in subprocess.check_output(['nm', elf], text=True).splitlines()) if len(f) == 3}
-        return parts[0], parts[1], sym
+        return parts[0], parts[1], parts[2], sym
 
 
 def compile_saves():
@@ -167,6 +172,9 @@ def compile_saves():
         return open(out, 'rb').read(), sym
 
 
+WPN_BYTES = []
+
+
 def compile_radar(res2):
     """radar.c -> flat binary linked at RADAR_VA (its variables included). Returns (bytes, {symbol: address})."""
     import os, subprocess, tempfile
@@ -177,13 +185,16 @@ def compile_radar(res2):
                                '-fno-asynchronous-unwind-tables', '-fno-tree-loop-distribute-patterns', '-fcf-protection=none',
                                '-march=pentium3', '-mfpmath=387', '-mno-sse', '-mno-mmx', '-mpreferred-stack-boundary=2',
                                '-fno-math-errno', '-Wall', '-Werror', '-DRES2=0x%Xu' % res2, '-c', src, '-o', o])
-        open(ld, 'w').write('SECTIONS { . = 0x%X; .m : { *(.text*) *(.rodata*) *(.data*) *(.bss*) *(COMMON) BYTE(0) } '
-                            '/DISCARD/ : { *(.note*) *(.comment) *(.eh_frame) } }\n' % RADAR_VA)
+        open(ld, 'w').write('SECTIONS { .wpn 0x%X : { *(.wpn.text) *(.wpn.data) *(.wpn.bss) BYTE(0) } '
+                            '.m 0x%X : { *(.text*) *(.rodata*) *(.data*) *(.bss*) *(COMMON) BYTE(0) } '
+                            '/DISCARD/ : { *(.note*) *(.comment) *(.eh_frame) } }\n' % (WPN_VA, RADAR_VA))
         subprocess.check_call(['ld', '-m', 'elf_i386', '-T', ld, '--build-id=none', '-e', 'radar_disc_stub',
                                '--defsym=game_set_sprite=0x1259C0', '--defsym=game_radar_sprite=0xA1AC2',
                                '--defsym=game_load_sprite=0x124FAF', '--defsym=game_icon_xlu=0x5ECDA0', '--defsym=game_icon_rect=0x5ECDD0',
                                '--defsym=game_sight=0x5DC92B', '--defsym=game_hud_draw=0x118232', '--defsym=game_arrow=0xA19B2', '--defsym=game_help_print=0x5DC7AE',
-                               '--defsym=game_draw_rect=0x1259D5', '--defsym=game_cal_text=0x5DBC31', '--defsym=game_cal_mark=0x5E3A2D', o, '-o', elf])
+                               '--defsym=game_draw_rect=0x1259D5', '--defsym=game_set_state=0x1CE490', '--defsym=game_cal_text=0x5DBC31', '--defsym=game_cal_mark=0x5E3A2D', o, '-o', elf])
+        subprocess.check_call(['objcopy', '-O', 'binary', '-j', '.wpn', elf, out + 'w'])
+        WPN_BYTES[:] = [open(out + 'w', 'rb').read()]
         subprocess.check_call(['objcopy', '-O', 'binary', '-j', '.m', elf, out])
         sym = {f[2]: int(f[0], 16) for f in (l.split() for l in subprocess.check_output(['nm', elf], text=True).splitlines()) if len(f) == 3}
         return open(out, 'rb').read(), sym
@@ -1044,13 +1055,13 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
                b'CameraFollow=06\r\n'
                b'; Field of view for normal play: 70 (stock) to 90.\r\n'
                b'Fov=70\r\n'
-               b'; Render distance in percent: 100 (stock) to 180, steps of 10.\r\n'
+               b'; Render distance in percent: 100 (stock) to 200, steps of 10.\r\n'
                b'; Also set in Crystal Config > World.\r\n'
                b'RenderDistance=100\r\n'
-               b'; Pedestrian density in percent: 050 to 200, steps of 25. 100 = stock.\r\n'
+               b'; Pedestrian density in percent: 000 to 200, steps of 25. 100 = stock.\r\n'
                b'; Also set in Crystal Config > World.\r\n'
                b'PedDensity=100\r\n'
-               b'; Traffic density in percent: 050 to 150, steps of 25. 100 = stock.\r\n'
+               b'; Traffic density in percent: 000 to 200, steps of 25. 100 = stock.\r\n'
                b'; Also set in Crystal Config > World.\r\n'
                b'TrafficDensity=100\r\n'
                b'; Motion trails. 0 = off, 1 = on. Also set in Crystal Config > Graphics.\r\n'
@@ -1094,7 +1105,7 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
                 'push 0x%X\nlea eax,[ebp-0x24]\npush eax\ncall dword ptr [0x28DF68]\nor eax,[ebp-0x20]\njne L_fail\n'
                 'mov ebx,[ebp-0x24]\ntest ebx,ebx\nje L_fail\n') % (opts, disp, share, attr, access)
 
-    KEYLIST = [(b'Fps60=', 'bool', 2, 1), (b'ModernCamera=', 'bool', 4, 2), (b'DeadzoneFix=', 'bool', 8, 4), (b'CameraSpeed=', 'spd', 0, 8), (b'Trails=', 'bool', 16, 16), (b'CameraFollow=', 'num', (FOLB, 1, 10), 32), (b'Fov=', 'num', (FOVB, 70, 90), 64), (b'RenderDistance=', 'num', (RDB, 100, 180), 128), (b'PedDensity=', 'num', (PDB, 50, 200), 256), (b'TrafficDensity=', 'num', (TDB, 50, 150), 512), (b'Hud=', 'num', (HUD_V, 0, 1), 1024), (b'Radar=', 'num', (RADAR_V, 0, 2), 2048)]
+    KEYLIST = [(b'Fps60=', 'bool', 2, 1), (b'ModernCamera=', 'bool', 4, 2), (b'DeadzoneFix=', 'bool', 8, 4), (b'CameraSpeed=', 'spd', 0, 8), (b'Trails=', 'bool', 16, 16), (b'CameraFollow=', 'num', (FOLB, 1, 10), 32), (b'Fov=', 'num', (FOVB, 70, 90), 64), (b'RenderDistance=', 'num', (RDB, 100, 200), 128), (b'PedDensity=', 'num', (PDB, 0, 200), 256), (b'TrafficDensity=', 'num', (TDB, 0, 200), 512), (b'Hud=', 'num', (HUD_V, 0, 1), 1024), (b'Radar=', 'num', (RADAR_V, 0, 2), 2048)]
     KEYS_BLOB = b''.join(k + b'\0' for k, *_ in KEYLIST)
     KEY_OFF = {}
     _o = 0
@@ -1426,9 +1437,9 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
             return 'push eax\nfild dword ptr [esp]\nfmul dword ptr [0x%X]\nfstp dword ptr [0x%X]\npop eax\n' % (a['APPK'] + k, dst)
         def count(dst, base):
             return 'push eax\nimul eax,eax,%d\nxor edx,edx\nmov ecx,100\ndiv ecx\nmov dword ptr [0x%X],eax\npop eax\n' % (base, dst)
-        return ('pushfd\npush eax\npush ecx\npush edx\n' + rng(RDB, 100, 180, 'r') + scale(0x2C2EF8, 0)
-                + rng(PDB, 50, 200, 'p') + scale(0x2C2F9C, 4) + count(0x2C34C4, 25) + count(0x2C34C8, 40)
-                + rng(TDB, 50, 150, 't') + scale(0x2C2FA0, 4) + count(0x2BFFFC, 12)
+        return ('pushfd\npush eax\npush ecx\npush edx\n' + rng(RDB, 100, 200, 'r') + scale(0x2C2EF8, 0)
+                + rng(PDB, 0, 200, 'p') + scale(0x2C2F9C, 4) + count(0x2C34C4, 25) + count(0x2C34C8, 40)
+                + rng(TDB, 0, 200, 't') + scale(0x2C2FA0, 4) + count(0x2BFFFC, 12)
                 + 'pop edx\npop ecx\npop eax\npopfd\nret')
 
     def slider(mem, lo, hi, step):   # like Brightness: left = down, right / A = up, stops at the ends
@@ -1554,7 +1565,7 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
             jmp 0x5D9BD3''' % dict(M=mem, LO=lo, HI=hi, ST=step, TOT=total, B=SBUF, PITCH=K + 12 + 8 * k, WID=K + 16 + 8 * k,
                                    INSET=K, TOP=K + 4, HGT=K + 8)
         return f
-    BAR_CONSTS = struct.pack('<7f', BARW + 48.0, 4.0, 9.0, BARW / 9, BARW / 9 - 1.5, BARW / 7, BARW / 7 - 1.5)
+    BAR_CONSTS = struct.pack('<7f', BARW + 48.0, 4.0, 9.0, BARW / 11, BARW / 11 - 1.5, BARW / 9, BARW / 9 - 1.5)
 
     def numstr(a):   # eax = 0..99 -> text
         return ('push ecx\npush edx\nxor edx,edx\nmov ecx,10\ndiv ecx\ntest al,al\nje L_one\n'
@@ -1949,8 +1960,8 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
         ('S_RST', b'Restart to apply changes\0', 1), ('S_BRT', T(b'Brightness') + b'\0', 1), ('S_TRL', T(b'Trails') + b'\0', 1), ('S_SUB', T(b'Subtitles') + b'\0', 1), ('S_HUD', T(b'HUD Mode') + b'\0', 1), ('S_CAM', b'Camera Mode\0', 1), ('S_VAN', b'Vanilla\0', 1), ('S_MOD', b'Modern\0', 1),
         ('S_SPD', b'Camera Speed\0', 1), ('S_STK', b'Deadzone Fix\0', 1), ('S_FOL', b'Camera Follow\0', 1), ('S_FOV', b'FOV\0', 1),
         ('S_RDI', T(b'Render Distance') + b'\0', 1), ('S_PED', b'Ped Density\0', 1), ('APPK', struct.pack('<2f', 0.01, 0.006), 4), ('APPLY', apply, 4),
-        ('RDSTEP', slider(RDB, 100, 180, 10), 4), ('PDSTEP', slider(PDB, 50, 200, 25), 4), ('BARS', BAR_CONSTS, 4),
-        ('RDBAR', bar(RDB, 100, 180, 10, 0), 4), ('PDBAR', bar(PDB, 50, 200, 25, 1), 4),
+        ('RDSTEP', slider(RDB, 100, 200, 10), 4), ('PDSTEP', slider(PDB, 0, 200, 25), 4), ('BARS', BAR_CONSTS, 4),
+        ('RDBAR', bar(RDB, 100, 200, 10, 0), 4), ('PDBAR', bar(PDB, 0, 200, 25, 1), 4),
         ('NUMSTR', numstr, 4), ('FOLSTEP', stepper(FOLB, 1, 10, 1), 4), ('FOVSTEP', stepper(FOVB, 70, 90, 5), 4), ('FOVX', fovx, 4), ('S_OFF', b'Off\0', 1), ('S_ON', b'On\0', 1),
         ('LOADOPT', loadopt, 4), ('SAVE', saveopt, 4), ('TOG2', toggle(2), 4), ('TOG4', toggle(4), 4), ('TOG8', toggle(8), 4),
         ('SPD', spd, 4), ('TOGT', togt, 4), ('TOGS', togs, 4), ('TOGH', togh, 4), ('TAPPLY', tapply, 4), 
@@ -2073,19 +2084,23 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
     print('controls: %d bytes at 0x%X' % (len(ctl), CTL_VA))
 
     # ---- in-game cheat menu (cheats.c) ----
-    cheats, cheats_far, chsym = compile_cheats(dict(CTL_PAD=csym['ctl_pad'], SAVE_FN=A_['SAVE']))
+    cheats, cheats_far, muffle, chsym = compile_cheats(dict(CTL_PAD=csym['ctl_pad'], SAVE_FN=A_['SAVE']))
     assert CHEAT_VA + len(cheats) <= CHEAT_END, len(cheats)
     place(CHEAT_VA, cheats, 'cheat menu')
     assert CHEAT_FAR + len(cheats_far) <= NEW_VA + NEW_SZ, len(cheats_far)
     place(CHEAT_FAR, cheats_far, 'cheat menu, far part')
+    assert MUF_VA + len(muffle) <= NEW_VA + NEW_SZ, len(muffle)
+    place(MUF_VA, muffle, 'cheat menu, muffle')
     patch_pad = asm('call 0x%X' % csym['ctl_pad'], 0x93B96)
     tpatch(0x93B96, patch_pad, asm('call 0x%X' % chsym['cheat_pad_entry'], 0x93B96), 'cheat menu input')
     tpatch(0x8F85E, asm('call 0x113705', 0x8F85E), asm('call 0x%X' % chsym['cheat_draw_entry'], 0x8F85E), 'cheat menu draw')
     patch(0x5DBD2F, asm('call 0x5E5B7E', 0x5DBD2F), asm('call 0x%X' % chsym['cheat_cal_input'], 0x5DBD2F), 'cheat menu placing')
+    tpatch(0x1AB8FD, bytes.fromhex('891ef6470804'), asm('call 0x%X' % chsym['backdrop_stub'], 0x1AB8FD) + b'\x90',
+           'menu backdrop to the screen edges')
     build.cheat_sym = chsym
     print('cheats: %d bytes at 0x%X, %d at 0x%X' % (len(cheats), CHEAT_VA, len(cheats_far), CHEAT_FAR))
     import json
-    json.dump(dict(chsym, SAVE_FN=A_['SAVE'], FOLDERS=8), open('cheat_sym.json', 'w'))
+    json.dump(dict(chsym, SAVE_FN=A_['SAVE'], FOLDERS=9), open('cheat_sym.json', 'w'))
 
     # ---- save lists (saves.c): 1.0 and 1.1 saves side by side, each kept as its own stock game keeps it ----
     saves, ssym = compile_saves()
@@ -2143,6 +2158,7 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
     patch(0x5D5033, asm('call 0x1AF920', 0x5D5033), asm('call 0x%X' % sym['dsp_draw'], 0x5D5033), 'display page draw')
     patch(0x5D69A9, asm('call 0x5D65E5', 0x5D69A9), asm('call 0x%X' % sym['popup_fill'], 0x5D69A9), 'display page: no backdrop for the A button')
     patch(0x5D512B, asm('call 0x5D5CAA', 0x5D512B), asm('call 0x%X' % sym['dsp_pad'], 0x5D512B), 'display page buttons')
+    patch(0x5D50F6, asm('call 0x5D5D47', 0x5D50F6), asm('call 0x%X' % sym['dsp_auto'], 0x5D50F6), 'display page: one press in, one press out')
     # the row that opens Crystal Config is now the top one (menu keyframe 40; it was the fifth, 44), and the fourth
     # row (43) no longer switches the HUD
     patch(0x5D5CE8, bytes.fromhex('83eb2b09ce83fb01'), bytes.fromhex('83eb2809ce83fb00'), 'display page: A on the top row')
@@ -2157,12 +2173,24 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
     radar, rsym = compile_radar(A_['RES2'])
     assert RADAR_VA + len(radar) <= CTL_VA
     place(RADAR_VA, radar, 'crystal radar')
+    assert SAVE_VA + len(saves) <= MUF_VA and WPN_VA + len(WPN_BYTES[0]) <= NEW_VA + NEW_SZ, (len(saves), len(WPN_BYTES[0]))
+    assert WPN_VA + len(WPN_BYTES[0]) <= HD_VA
+    place(WPN_VA, WPN_BYTES[0], 'weapon icons')
+    art = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'hd_art.bin')   # drawn from the game's files: not in the repo
+    if os.path.exists(art):
+        hd = open(art, 'rb').read()
+        assert HD_VA + len(hd) <= NEW_VA + NEW_SZ, len(hd)
+        place(HD_VA, hd, 'weapon icon art')
+    else:
+        print('weapon icon art: no hd_art.bin, the stock icons stay')
+    print('weapon icons: %d bytes at 0x%X' % (len(WPN_BYTES[0]), WPN_VA))
     for va, stub in ((0x11B3C1, 'radar_disc_stub'), (0x11B514, 'radar_disc_stub')):
         tpatch(va, asm('call 0x1259C0', va), asm('call 0x%X' % rsym[stub], va), 'radar ring')
     tpatch(0x9FADE, asm('call 0xA1AC2', 0x9FADE), asm('call 0x%X' % rsym['radar_north_stub'], 0x9FADE), 'radar north')
     patch(0x5E3C67, bytes.fromhex('ba209b5100'), asm('call 0x%X' % rsym['radar_cal_stub'], 0x5E3C67), 'calibration radar')
     # ---- HUD restyle (hud.c): font1 after load, weapon rim, crosshair, player arrow, help box rim ----
     for va, old, stub, tag in ((0x11319B, 0x124FAF, 'hud_font_stub', 'font1 load'),
+                               (0x118DB5, 0x1CE490, 'hud_ras_stub', 'weapon icon raster'),
                                (0x118E99, 0x5ECDA0, 'hud_xlu_stub', 'weapon icon A'),
                                (0x118FB4, 0x5ECDD0, 'hud_rect_stub', 'weapon icon B'),
                                (0x118A1A, 0x5DC92B, 'hud_cross_stub', 'crosshair'),

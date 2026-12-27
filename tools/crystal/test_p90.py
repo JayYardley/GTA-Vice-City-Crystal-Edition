@@ -64,13 +64,29 @@ scene(e, 0x157)
 check('a menu that is not the stock one is left alone', text(BASE + 300 * 0x110)[0] == 'Brightness')
 e.w32(0x5A4B6C, 0); check('no menu at all: left alone, no fault', text(BASE + 300 * 0x110)[0] == 'Brightness')
 
+# ---- the line notes itself and its font, for the A button ----
+FONT = HEAP + 0x31000
+e = game(); scene(e); entry = tgt(e, 0x5D50A2)
+e.fn[0x1A75A0] = lambda e: seen.append((u16(e, e.r32(e.reg(UC_X86_REG_ESP) + 8)), e.r32(e.reg(UC_X86_REG_ESP) + 4), e.reg(UC_X86_REG_EBX)))
+e.w32(FONT + 0x12C, 0x1A76F0)
+def draw_line(obj, font=FONT):
+    e.w32(0x5D4068, 0); e.w32(0x5D4094, 0); e.w32(0x5D4054, 0); e.w32(0x5D4240, 0)
+    e.call(entry, args=(font, STR, 3, 4, 5), ebx=obj, max_ins=20000); return e.r32(0x5D4094), e.r32(0x5D4068)
+e.uc.mem_write(STR, 'x\0'.encode('utf-16le'))
+check('either copy of the prompt line gives the A button its place and font', all(draw_line(BASE + n * 0x110) == (BASE + n * 0x110, FONT) for n in (304, 311)),
+      [draw_line(BASE + n * 0x110) for n in (304, 311)])
+check('other lines do not', draw_line(BASE + 303 * 0x110)[0] == 0)
+e.w32(0x5A521C, 0); check('nor does the prompt line before the page is entered', draw_line(BASE + 304 * 0x110) == (0, 0))
+
 # ---- the scene draw ----
 draw_at = tgt(e, 0x5D5033); BAR = 297 * 0x110
 def mat(e, i): return [struct.unpack('<f', bytes(e.uc.mem_read(BASE + i * 0x110 + 0x10 + 4 * k, 4)))[0] for k in (0, 12, 13)]
 def setmat(e, i, xs, x, y):
     for k, v in ((0, xs), (12, x), (13, y)): e.uc.mem_write(BASE + i * 0x110 + 0x10 + 4 * k, struct.pack('<f', v))
 e = game(); during = {}
+LINE = [0]
 def inner(e):
+    e.w32(0x5D4094, LINE[0])                            # the text routine, run by the scene draw
     during.update(bar=e.r32(BASE + BAR + 8), hl=[mat(e, 7), mat(e, 8)])
     e.uc.reg_write(UC_X86_REG_EAX, 0xABCD)
 e.fn[0x1AF920] = inner
@@ -102,18 +118,21 @@ def renderer(e):
     fl = lambda v: struct.unpack('<f', struct.pack('<I', v))[0]
     drawn.append((w[0], fl(w[1]), fl(w[2]), fl(w[0xCC // 4]), fl(w[0xE4 // 4]), fl(w[0xE8 // 4]), font))
 e.fn[0x5D6634] = renderer
-def button(flags=4, state=6, font=0x1234, popup=0, count=0x158, W=1920, H=1080):
+def button(line=304, state=6, font=0x1234, popup=0, count=0x158, W=1920, H=1080):
     scene(e, count); e.w32(0x5A5218, state); e.w32(0x5A521C, state); e.w32(0x5D4068, font); e.w32(0x5D4240, popup)
-    e.w32(0x2C090C, W); e.w32(0x2C0908, H); e.w32(BASE + 304 * 0x110 + 8, flags); setmat(e, 304, 1.0, 139.3, -355.25)
+    e.w32(0x2C090C, W); e.w32(0x2C0908, H); LINE[0] = BASE + line * 0x110 if line else 0; setmat(e, line or 304, 1.0, 139.3, -355.25)
+    e.w32(0x5D4094, BASE + 304 * 0x110)                 # left over from the last frame
     drawn.clear(); e.call(draw_at, args=(0x777,), max_ins=40000)
     assert e.reg(UC_X86_REG_EAX) == 0xABCD
     return drawn
 d = button()
-check('the A button goes into the gap of the bottom line', len(d) == 1 and d[0][0] == 0x41427574 and abs(d[0][1] - 686) < 2 and
-      abs(d[0][2] - 764) < 2 and d[0][3:] == (10000.0, 1.0, 1.0, 0x1234), d)
+check('the A button goes into the gap of the bottom line', len(d) == 1 and d[0][0] == 0x41427574 and abs(d[0][1] - 703.25) < 2 and
+      abs(d[0][2] - 756.6) < 2 and d[0][3:] == (10000.0, 1.0, 1.0, 0x1234), d)
 d = button(W=640, H=480)
-check('... at 480p too', abs(d[0][1] - 228.7) < 1 and abs(d[0][2] - 339.55) < 1, d)
-check('no button unless that line is up on this page', not button(flags=0) and not button(state=3) and not button(popup=1)
+check('... at 480p too', abs(d[0][1] - 234.45) < 1 and abs(d[0][2] - 336.25) < 1, d)
+d = button(line=311)
+check('... from the line\'s other copy', len(d) == 1 and abs(d[0][1] - 703.25) < 2, d)
+check('no button unless that line was drawn', not button(line=0) and not button(popup=1)
       and not button(font=0) and not button(count=0x99))
 e.w32(0x5D4240, 0)
 

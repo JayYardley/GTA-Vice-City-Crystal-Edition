@@ -168,7 +168,7 @@ g.frame(); g.frame(L3)
 check('one stick alone does nothing', not g.ops)
 out = g.frame(L3, R3)
 check('the second stick, pressed later, opens it at once', g.title() == 'CHEATS', g.texts())
-check('slow motion while open', abs(g.rf(TS) - 0.3) < 1e-6)
+check('slow motion while open', abs(g.rf(TS) - 0.10) < 1e-6)
 check('the game gets no input from that frame on', not any(out))
 for _ in range(120): g.frame(L3, R3)
 check('holding both sticks for two seconds keeps it open', g.title() == 'CHEATS')
@@ -200,14 +200,14 @@ check('not opened while the game is not drawing (front end)', g.rf(TS) == 1.0)
 # ---------------------------------------------------------------- missions, the adrenaline pill, cutscenes
 WIDE, THIRD = 0x43F43D, struct.unpack('<f', struct.pack('<f', 1.0 / 3))[0]
 g = G(); g.e.w32(0x31C670, 0x1234); g.e.w32(0x320AB0 + 0x1234, 1); g.frame(); g.frame(L3, R3)
-check('opens during a mission as usual', g.title() == 'CHEATS' and abs(g.rf(TS) - 0.3) < 1e-6)
+check('opens during a mission as usual', g.title() == 'CHEATS' and abs(g.rf(TS) - 0.10) < 1e-6)
 
 def pill(g, on=True):
     g.e.w8(g.ped + 0x63B, 1 if on else 0); g.e.w32(g.ped + 0x634, 50000 if on else 0)
 g = G(); pill(g); g.wf(TS, THIRD); g.frame(); g.frame(L3, R3)
 check('opens while the pill works', g.title() == 'CHEATS')
 for _ in range(3): g.pad(); g.wf(TS, THIRD); g.draw()          # the game rewrites the pill speed every frame
-check('and stays in slow motion though the pill keeps writing its speed', abs(g.rf(TS) - 0.3) < 1e-6)
+check('and stays in slow motion though the pill keeps writing its speed', abs(g.rf(TS) - 0.10) < 1e-6)
 check('the pill is left running', g.e.r32(g.ped + 0x634) == 50000)
 g.frame(); g.frame(L3, R3)
 check('closing returns to the pill speed', abs(g.rf(TS) - THIRD) < 1e-6)
@@ -237,8 +237,6 @@ check('a speed the cutscene script set is left alone', g.rf(TS) == 0.5)
 # ---------------------------------------------------------------- folders
 g = G(); g.frame(); g.frame(L3, R3); g.frame()
 check('root folders', g.texts()[1:13:2] == ['Vehicles', 'Player', 'Skins', 'Weather', 'World', 'People'], g.texts())
-g.tap(Bk)
-check('B at the top does not close', g.title() == 'CHEATS')
 g.tap(DOWN)
 check('down moves', g.chosen() == 'Player')
 g.tap(A)
@@ -266,7 +264,7 @@ g = G(); g.frame(); g.frame(L3, R3); g.frame()
 cheat(0x91C4C)
 g.enter('Player'); g.enter('Full health')
 check('a cheat runs', [a for a, _ in seen] == [0x91C4C], seen)
-check('and slow motion carries on', abs(g.rf(TS) - 0.3) < 1e-6 and g.title() == 'PLAYER')
+check('and slow motion carries on', abs(g.rf(TS) - 0.10) < 1e-6 and g.title() == 'PLAYER')
 g.tap(Bk); g.enter('World')
 cheat(0x92241, lambda: g.wf(TS, g.rf(TS) * 2)); seen.clear()
 g.enter('Faster game speed'); g.enter('Faster game speed')
@@ -289,13 +287,41 @@ for folder in ('PLAYER', 'SKINS', 'WEATHER', 'WORLD', 'PEOPLE'):
     g = G(); g.frame(); g.frame(L3, R3); g.frame()
     for a_ in (0x3808B0,): pass
     g.enter(folder.title())
-    n = {'PLAYER': 9, 'SKINS': 13, 'WEATHER': 7, 'WORLD': 14, 'PEOPLE': 5}[folder]
+    n = {'PLAYER': 9, 'SKINS': 14, 'WEATHER': 7, 'WORLD': 14, 'PEOPLE': 5}[folder]
     for i in range(n):
         lab = g.chosen()
         hit = []
         for a in range(0x91800, 0x92B40): pass
         every.append(lab); g.tap(DOWN)
-check('every cheat row is reachable', len(set(every)) == 48, len(set(every)))
+check('every cheat row is reachable', len(set(every)) == 49, len(set(every)))
+
+# ---------------------------------------------------------------- money
+g = G(); g.frame(); g.frame(L3, R3); g.frame(); g.enter('Player')
+WALLET, SHOWN = 0x2CA2A0, 0x2CA2A4
+g.e.w32(WALLET, 250); g.e.w32(SHOWN, 250); g.e.w32(WALLET + 0x170, 77)
+before = bytes(g.e.uc.mem_read(0x2CA200, 0x2E0))
+g.enter('Add $10,000')
+after = bytes(g.e.uc.mem_read(0x2CA200, 0x2E0))
+check('adds 10000 to the wallet', g.e.r32(WALLET) == 10250, g.e.r32(WALLET))
+check('and changes nothing else about either player: the screen counts up by itself, as after a mission',
+      [i for i in range(len(before)) if before[i] != after[i] and not 0xA0 <= i < 0xA4] == [], [i for i in range(len(before)) if before[i] != after[i]])
+g.enter('Add $10,000')
+check('again adds again', g.e.r32(WALLET) == 20250)
+g.e.w32(WALLET, 99989999); g.enter('Add $10,000'); top_ = g.e.r32(WALLET); g.enter('Add $10,000')
+check('stops at the eight digits the screen has', top_ == 99999999 and g.e.r32(WALLET) == 99999999, (top_, g.e.r32(WALLET)))
+
+# ---------------------------------------------------------------- Wasted asks first
+g = G(); g.frame(); g.frame(L3, R3); g.frame(); seen.clear(); cheat(0x92635)
+g.enter('Player'); g.enter('Wasted')
+check('Wasted asks first, with No already chosen', g.title() == 'ARE YOU SURE?' and g.chosen() == 'No' and not seen, (g.title(), g.chosen(), seen))
+g.tap(A)
+check('No goes back without doing it', g.title() == 'PLAYER' and g.chosen() == 'Wasted' and not seen)
+g.tap(A); g.tap(Bk)
+check('so does B', g.title() == 'PLAYER' and g.chosen() == 'Wasted' and not seen)
+g.tap(A); g.tap(DOWN); g.tap(A)
+check('Yes does it, once', [a for a, _ in seen] == [0x92635] and g.title() == 'PLAYER', (seen, g.title()))
+g.tap(A)
+check('and it asks again next time, on No', g.title() == 'ARE YOU SURE?' and g.chosen() == 'No')
 
 # ---------------------------------------------------------------- vehicles
 CARS = {130: ('landstal', 0, 'Landstalker'), 131: ('idaho', 0, 'Idaho'), 162: ('rhino', 0, 'Rhino'),
@@ -307,7 +333,7 @@ def car_game(**kw):
 g = car_game()
 check('vehicle folders', g.texts()[1:9:2] == ['Cars', 'Bikes', 'Boats', 'Helicopters'], g.texts())
 g.enter('Cars')
-rows = [t for t in g.texts()[1:-1]]
+rows = [t for t in g.texts()[1:-1] if t not in ('Spawning too many vehicles', 'at once can crash the game')]
 check('cars by name, twins numbered, unnamed mod cars by their key',
       rows == ['Hotring Racer', 'Hotring Racer 2', 'Idaho', 'Landstalker', 'Rhino', 'mymod'] and g.title() == 'CARS', (g.title(), rows))
 g.log.clear()
@@ -352,7 +378,7 @@ check('no planes folder, and neither scenery flyer is in any list', 'Planes' not
 many = {m: ('veh%02d' % i, 0, 'Car %02d' % i) for i, m in enumerate([m for m in range(130, 240) if m not in (155, 177, 199, 217, 218, 227)][:90])}
 g = G(); g.models(many); g.frame(); g.frame(L3, R3); g.frame(); g.enter('Vehicles'); g.enter('Cars')
 for _ in range(20): g.tap(DOWN)
-check('long list scrolls with the cursor', g.chosen() == 'Car 20' and len(g.texts()) == 14, (g.chosen(), len(g.texts())))
+check('long list scrolls with the cursor', g.chosen() == 'Car 20' and len(g.texts()) == 16, (g.chosen(), len(g.texts())))
 g.tap(RT)
 check('LT / RT page', g.chosen() == 'Car 31', g.chosen())
 g.tap(UP)
@@ -435,7 +461,7 @@ def rows_of(name):
     body = re.search(r'static const struct item %s\[\] = \{(.*?)\n\};' % name, src, re.S).group(1)
     body = re.sub(r'/\*.*?\*/', '', body, flags=re.S)
     out = []
-    for m in re.finditer(r'(DIR|VEH|DO|SW|ACT|SKIN)\("([^"]+)"([^)]*)\)|\{ "([^"]+)", (K_\w+),([^}]*)\}', body):
+    for m in re.finditer(r'(DIR|VEH|DO|SW|ACT|SKIN|PERSON)\("([^"]+)"([^)]*)\)|\{ "([^"]+)", (K_\w+),([^}]*)\}', body):
         if m.group(1): kind, label, rest = m.group(1), m.group(2), m.group(3)
         else: kind, label, rest = m.group(5), m.group(4), m.group(6)
         out.append((kind, label, [int(x, 16) for x in re.findall(r'0x[0-9A-F]+', rest)]))
@@ -450,6 +476,7 @@ def world(g):
             if not n: continue
             if kind == 'SW' or (kind in ('K_CHEAT', 'K_BIG') and len(n) > 1): does(n[0], lambda f=n[1]: e.w8(f, 1))
             else: does(n[0], lambda: None)
+    does(0x920AB, lambda: None)
     does(0x92174, lambda: [e.w32(a, 0xFFFFF) for a in threats()])
     does(0x921BC, lambda: [e.w32(a, e.r32(a) | 1) for a in threats()])
     does(0x925B7, lambda: (e.w32(0x485E3C, 0x11), e.w32(0x485E40, 0x39)))
@@ -468,7 +495,7 @@ for folder, name in (('Player', 'PLAYER'), ('Skins', 'SKINS'), ('Skins/More char
         g = G(); world(g); g.frame(); g.frame(L3, R3); g.frame()
         for part in folder.split('/'): g.enter(part)
         g.goto(label); g.helps.clear(); g.tap(A)
-        off = kind == 'ACT'
+        off = kind == 'ACT' and label != 'Add $10,000'                  # (the other ACT rows switch something off)
         want = 'Cheat deactivated' if off else 'Cheat activated'
         check('%s > %s: "%s" once' % (folder, label, want), g.helps == [(want, 1, 0, 0)], (g.helps, g.texts()))
         said += 1
@@ -476,4 +503,143 @@ for folder, name in (('Player', 'PLAYER'), ('Skins', 'SKINS'), ('Skins/More char
             g.helps.clear(); g.tap(A)
             want = 'Cheat deactivated'
             check('%s > %s: again says "%s"' % (folder, label, want), g.helps == [(want, 1, 0, 0)], (g.helps, g.texts()))
+# the two Friends must stay out of the menu: wearing either as the player crashed the game
+skins = {int(n) for n in re.findall(r'\bSKIN\("[^"]+", (\d+)\)', src)}
+check('Friend 1 and 2 cannot be worn, every other character can', skins == set(range(35)) - {28, 29}, sorted(skins))
+# ---------------------------------------------------------------- the warning about piling up vehicles
+WARN = ['Spawning too many vehicles', 'at once can crash the game']
+for folder, want in (('Cars', True), ('Bikes', True), ('Boats', True), ('Helicopters', False)):
+    g = G(); g.frame(); g.frame(L3, R3); g.frame(); g.enter('Vehicles')
+    check('no vehicle warning on the list of kinds', not set(WARN) & set(g.texts()))
+    g.enter(folder)
+    check('%s %s the vehicle warning' % (folder, 'shows' if want else 'has no'),
+          [t for t in g.texts() if t in WARN] == (WARN if want else []), g.texts())
+    check('%s keeps the controls hint' % folder, 'A select   B back   L3+R3 close' in g.texts(), g.texts())
+# ---------------------------------------------------------------- B on the top folder closes the menu
+g = G(); g.frame(); g.frame(L3, R3); g.frame()
+g.enter('Player'); g.tap(Bk)
+check('B in a folder goes back and leaves the menu open', g.title() == 'CHEATS')
+g.wf(TS, 0.15); out = g.frame(Bk)
+check('B on the top folder closes the menu', not g.texts() or g.title() != 'CHEATS', g.texts())
+check('that B press is hidden from the game', out[Bk] == 0, list(out))
+out = g.frame(Bk)
+check('and stays hidden while it is held', out[Bk] == 0, list(out))
+g.frame(); out = g.frame(Bk)
+check('the next B press is the game\'s', out[Bk] == 255, list(out))
+g.frame(); g.frame(L3, R3); g.frame()
+check('the menu opens again after closing with B', g.title() == 'CHEATS')
+# ---------------------------------------------------------------- giving the pad back
+def lx(v): return {'k0': v}
+g = G(); g.frame()
+g.frame(RT, **lx(90)); out = g.frame(L3, R3, RT, **lx(90))
+check('open: gas and steering are hidden', not any(out) and g.title() == 'CHEATS')
+g.frame(RT); g.frame(RT)
+out = g.frame(L3, R3, RT, **lx(-70))
+check('closing with gas still held: gas and steering work at once', out[RT] == 255 and out[0] == -70, list(out))
+check('the closing click itself is hidden', out[L3] == 0 and out[R3] == 0)
+out = g.frame(L3, R3, RT, **lx(100))
+check('and stays hidden while held, steering still live', out[L3] == 0 and out[0] == 100 and out[RT] == 255)
+g.frame(RT); out = g.frame(L3, RT)
+check('once let go the stick clicks work again', out[L3] == 255 and out[RT] == 255)
+g.frame(); g.frame(L3, R3); g.frame()
+g.frame(A); out = g.frame(A, L3, R3, **lx(55))
+check('a button pressed inside the menu waits to be let go, the sticks do not', out[A] == 0 and out[0] == 55, list(out))
+g.frame(); out = g.frame(A)
+check('then works', out[A] == 255)
+g.frame(); g.frame(RT); g.frame(L3, R3, RT); g.frame(RT); g.frame(); g.frame(RT)
+out = g.frame(L3, R3, RT)
+check('gas let go and pressed again inside the menu waits too', out[RT] == 0)
+
+# ---------------------------------------------------------------- the muffle
+from unicorn import UC_HOOK_MEM_WRITE
+def wait():                                             # long enough for the sweep, in frames the game would have
+    for _ in range(25): g.frame()
+TABLE, PIO, NV = 0x03100000, 0xFE820000, 256
+FCA = 0xB505C7C4
+
+class Chip:
+    """the audio processor: a table of voice records written through the register FIFO"""
+    def __init__(c, g):
+        e = c.e = g.e; uc = e.uc; c.cur = 0; c.writes = []; c.irql = []
+        uc.mem_map(0x80000000 + TABLE, NV * 0x80)
+        uc.mem_map(PIO, 0x1000); e.w32(PIO + 0x10, 0x200)
+        e.w32(0x223DD4, TABLE)
+        uc.hook_add(UC_HOOK_MEM_WRITE, c.write, begin=PIO, end=PIO + 0xFFF)
+        for thunk, at, name in ((0x28DF80, KERN + 0x400, 'raise'), (0x28DF2C, KERN + 0x500, 'lower')):
+            e.w32(thunk, at)
+            e.fn[at] = (lambda name: lambda e: (c.irql.append((name, e.reg(UC_X86_REG_ECX) & 0xFF)),
+                                                e.uc.reg_write(UC_X86_REG_EAX, 0)))(name)
+        for h in range(NV):                                 # as the sound library leaves them
+            c.set(h, 0x18, 0x5A031234 if h < 64 else 0x5A000567)
+            c.set(h, 0x74, 0x1000 + h); c.set(h, 0x78, 0x2000 + h)
+        for ch in range(29):
+            e.w32(0x3D5C50 + 8 * ch, 40 + ch)
+        for ch in range(29):                                # each channel's buffer, and the buffer's voice
+            buf, voice = DATA + 0xA000 + 0x40 * ch, DATA + 0xB000 + 0x80 * ch
+            e.w32(0x2D3728 if ch == 28 else 0x2D3730 + 4 * ch, buf)
+            e.w32(buf - 0x10, voice)
+            e.w8(voice + 0x64, 1); uc.mem_write(voice + 0xC, struct.pack('<H', 10 + ch))
+    def write(c, uc, access, addr, size, value, _):
+        value &= 0xFFFFFFFF
+        if addr == PIO + 0x2F8: c.cur = value
+        else:
+            at = {PIO + 0x318: 0x18, PIO + 0x374: 0x74, PIO + 0x378: 0x78}[addr]
+            c.set(c.cur, at, value); c.writes.append((c.cur, at, value))
+    def set(c, h, at, v): c.e.w32(0x80000000 + TABLE + h * 0x80 + at, v)
+    def get(c, h, at): return c.e.r32(0x80000000 + TABLE + h * 0x80 + at)
+    def all(c): return [(c.get(h, 0x18), c.get(h, 0x74), c.get(h, 0x78)) for h in range(NV)]
+    def low(c, h): return c.get(h, 0x18) & 0x30000 == 0x10000 and c.get(h, 0x74) == FCA and (h < 64 or c.get(h, 0x78) == FCA)
+
+g = G(); chip = Chip(g); stock = chip.all()
+g.frame(); g.frame()
+check('menu shut: the sound chip is not touched', not chip.writes)
+g.frame(L3, R3)
+cut = lambda: chip.get(5, 0x74)
+seen_cut = [cut()]
+for _ in range(10): g.frame(); seen_cut.append(cut())
+signed = lambda v: (v & 0xFFFF) - 0x10000 if v & 0x8000 else v & 0xFFFF
+steps = [signed(v) for v in seen_cut]
+check('the filter sweeps down on opening, a step a frame', steps == sorted(steps, reverse=True) and len(set(steps)) >= 6 and -2000 < steps[0] <= 0
+      and all(v >> 16 == 0xB505 for v in seen_cut), steps)
+wait()
+check('menu open: every voice goes through the low-pass', all(chip.low(h) for h in range(NV)))
+check('the other bits of each mode word are kept', chip.get(5, 0x18) == 0x5A011234 and chip.get(200, 0x18) == 0x5A010567, (hex(chip.get(5, 0x18)), hex(chip.get(200, 0x18))))
+check('a 3D voice keeps its second filter word', chip.get(5, 0x78) == 0x2005)
+check('registers are written at dispatch level and the level put back',
+      chip.irql and chip.irql[0] == ('raise', 2) and chip.irql[1] == ('lower', 0) and len(chip.irql) == 2 * len(chip.writes))
+n = len(chip.writes); g.frame(); g.frame()
+check('and only once while nothing changes', len(chip.writes) == n)
+chip.set(100, 0x18, 0x5A000999); chip.set(100, 0x74, 0x4321); g.frame()
+check('a sound that starts while the menu is open is muffled too', chip.low(100) and chip.get(100, 0x18) == 0x5A010999)
+# the cheat beep starts on channels 7 and 8 (voices 17, 18), which were muffled until now
+g.e.w32(0x3D5C50 + 8 * 7, 356); g.e.w32(0x3D5C50 + 8 * 28, 357); g.frame()
+check('the two voices playing the cheat beep are left clear',
+      (chip.get(17, 0x18), chip.get(17, 0x74)) == stock[17][:2] and (chip.get(38, 0x18), chip.get(38, 0x74)) == stock[38][:2])
+check('the rest stay muffled', all(chip.low(h) for h in range(NV) if h not in (17, 38, 100)))
+g.e.w32(0x3D5C50 + 8 * 7, 40); g.e.w32(0x3D5C50 + 8 * 28, 41); g.frame()
+check('when those channels move on to other sounds they are muffled again', chip.low(17) and chip.low(38))
+chip.set(101, 0x74, 0x7777)                             # the game retunes a voice just as the menu shuts
+g.frame(L3, R3); g.frame()
+mid = cut()
+g.frame(); g.frame()
+up = [signed(mid), signed(cut())]
+check('and sweeps back up on closing, still muffled on the way', signed(FCA) < up[0] < up[1] < 0 and chip.get(5, 0x18) & 0x30000 == 0x10000, up)
+wait()
+after = chip.all(); want = list(stock)
+want[100] = (0x5A000999, 0x4321, stock[100][2]); want[101] = (stock[101][0], 0x7777, stock[101][2])
+check('closing puts every register back', after == want, [(h, after[h], want[h]) for h in range(NV) if after[h] != want[h]][:4])
+n = len(chip.writes); g.frame(); g.frame()
+check('and then leaves the chip alone', len(chip.writes) == n)
+for how in ('pause', 'cutscene'):
+    g.frame(L3, R3); wait()
+    assert all(chip.low(h) for h in range(NV))
+    a = 0x373924 if how == 'pause' else 0x43F43D
+    g.e.w8(a, 1)
+    if how == 'pause': g.pad()
+    else: g.draw()
+    check('%s closes the menu and lifts the muffle at once' % how, chip.all() == want)
+    g.e.w8(a, 0); g.frame()
+g.e.w32(0x223DD4, 0); n = len(chip.writes); g.frame(L3, R3); g.frame()
+check('no sound hardware behind the library: nothing is written', len(chip.writes) == n and g.title() == 'CHEATS')
+
 print('%d checks passed' % n_ok)

@@ -22,10 +22,15 @@ BASE_INI = default_ini(xbe)
 
 e = boot(xbe, None); check('no ini: traffic values are bit-for-bit stock', traffic(e) == STOCK_TRAFFIC)
 e = boot(xbe, BASE_INI); check('default ini: traffic values are bit-for-bit stock', traffic(e) == STOCK_TRAFFIC)
-for v, cars in ((50, 6), (75, 9), (125, 15), (150, 18)):
+for v, cars in ((0, 0), (50, 6), (75, 9), (125, 15), (150, 18), (200, 24)):
     e = boot(xbe, default_ini(xbe, TrafficDensity='%03d' % v))
     check('ini TrafficDensity %d applied' % v, abs(fl(e, 0x2C2FA0) - 0.006 * v) < 1e-6 and e.r32(0x2BFFFC) == cars and e.r8(TDB) == v)
-for bad in ('151', '049', 'abc', ''):
+# all three at their ends, through the ini: nothing on the streets, and twice as much
+G4 = (0x2C2EF8, 0x2C2F9C, 0x2C34C4, 0x2C34C8)
+e = boot(xbe, default_ini(xbe, PedDensity='000', TrafficDensity='000', RenderDistance='200'))
+check('densities at 0 and render distance at 200 apply', abs(fl(e, G4[0]) - 2.0) < 1e-6 and fl(e, G4[1]) == 0.0 and e.r32(G4[2]) == 0 and e.r32(G4[3]) == 0
+      and fl(e, 0x2C2FA0) == 0.0 and e.r32(0x2BFFFC) == 0, (fl(e, G4[0]), fl(e, G4[1]), e.r32(G4[2]), e.r32(G4[3]), e.r32(0x2BFFFC)))
+for bad in ('201', '256', 'abc', ''):
     e = boot(xbe, default_ini(xbe, TrafficDensity=bad)); check('invalid TrafficDensity %r -> stock' % bad, traffic(e) == STOCK_TRAFFIC)
 
 # ---- the menu's input, through the game's own popup input routine ----
@@ -86,9 +91,9 @@ def stepping(tab, row, mem, values, start, name, inikey=None, fmt=None):
 stepping(3, 2, SPDB, list(range(3, 28)), 10, 'camera speed', b'CameraSpeed', lambda v: b'%03d' % (v * 10))
 stepping(3, 3, FOLB, list(range(1, 11)), 6, 'camera follow', b'CameraFollow', lambda v: b'%02d' % v)
 stepping(3, 4, FOVB, [70, 75, 80, 85, 90], 70, 'FOV', b'Fov', lambda v: b'%02d' % v)
-stepping(2, 0, RDB, list(range(100, 181, 10)), 100, 'render distance', b'RenderDistance', lambda v: b'%03d' % v)
-stepping(2, 1, PDB, list(range(50, 201, 25)), 100, 'ped density', b'PedDensity', lambda v: b'%03d' % v)
-stepping(2, 2, TDB, [50, 75, 100, 125, 150], 100, 'traffic density', b'TrafficDensity', lambda v: b'%03d' % v)
+stepping(2, 0, RDB, list(range(100, 201, 10)), 100, 'render distance', b'RenderDistance', lambda v: b'%03d' % v)
+stepping(2, 1, PDB, list(range(0, 201, 25)), 100, 'ped density', b'PedDensity', lambda v: b'%03d' % v)
+stepping(2, 2, TDB, list(range(0, 201, 25)), 100, 'traffic density', b'TrafficDensity', lambda v: b'%03d' % v)
 
 e = quiet(game()); at(e, 2, 2); press(e, 3)
 check('traffic change applies to the game at once', e.r32(0x2BFFFC) == 15 and abs(fl(e, 0x2C2FA0) - 0.75) < 1e-6)

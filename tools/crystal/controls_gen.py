@@ -46,7 +46,7 @@ WIDTH = 7      # every value is padded to this, so the section never changes len
 
 def template():
     """the section with every row on Default, and where each row's value starts"""
-    t = (b'; 720p anti-aliasing. 0 = off, 1 = on (smoother edges, lower frame rate).\r\n'
+    t = (b'; Anti-aliasing. 0 = off, 1 = on (smoother edges, lower frame rate).\r\n'
          b'; Also set in Crystal Config > Graphics. 480p always has it.\r\n'
          b'AntiAliasing=')
     aa = len(t)

@@ -8,11 +8,11 @@ from amap import XBE, x0, x1, md, fields
 
 STOCK10 = x0.d; STOCK11 = x1.d
 BASE = 0x10000
-LO, HI_P, EXTRA = 0x5D4000, 0x632000, 0x632000      # P92's added sections are contiguous; one extra page for 1.1 stubs
+LO, HI_P, EXTRA = 0x5D4000, 0x661000, 0x661000      # P92's added sections are contiguous; one extra page for 1.1 stubs
 SIZE = EXTRA + 0x1000 - LO
-MOVE = 0x60000                                       # 1.1's language error screens and XTL ids go above Crystal
+MOVE = 0x8F000                                       # 1.1's language error screens and XTL ids go above Crystal
 if os.environ.get('TARGET'):
-    MOVE = 0x61000                                   # on some PAL builds 0x60000 lands a few bytes short
+    MOVE = 0x8F000                                   # on some PAL builds 0x60000 lands a few bytes short
 INTL = os.environ.get('TARGET')
 if INTL:
     import intl

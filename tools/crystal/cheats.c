@@ -1,7 +1,7 @@
 /* Crystal cheat menu: an overlay opened by clicking both sticks.
  *
  * Folders of the game's own cheats plus a spawner for every vehicle the game (or a mod pack) has loaded.  The world runs
- * in slow motion while it is open.  Placed and sized from the screen calibration screen (Y).  Off unless CheatMenu=1.
+ * in slow motion and sounds muffled while it is open.  Placed and sized from the screen calibration screen (Y).  Off unless CheatMenu=1.
  * Linked at 0x606000 by build_crystal.py.
  */
 typedef unsigned char u8;
@@ -11,6 +11,9 @@ typedef short s16;
 
 /* the module has outgrown its slot: these functions are linked higher up in .crx (build_crystal.py) */
 #define FAR       __attribute__((section(".text.far"), noinline))
+/* and the muffle, with its memory, has a page of its own above that */
+#define MUF       __attribute__((section(".text.muf"), noinline))
+#define MUFBSS    __attribute__((section(".muf.bss")))
 
 #define U8(a)   (*(volatile u8 *)(a))
 #define S8(a)   (*(volatile signed char *)(a))
@@ -28,7 +31,7 @@ typedef short s16;
 /* A game address the compiler must not fold into other arithmetic: the 1.1 port rewrites addresses as it finds them. */
 #define GAME(a) __extension__({ u32 g_; __asm__("movl $" #a ",%0" : "=r"(g_)); g_; })
 #define TIMESCALE F32(0x37394C)
-#define SLOW      0.3f
+#define SLOW      0.10f
 #define STYLE_STD 1
 
 /* control numbers = indices into the pad state */
@@ -66,11 +69,12 @@ static const u16 *text_get(const char *key)                                     
 enum { K_FOLDER, K_CHEAT, K_VEHICLES,
        K_ARG,                                   /* full health: the routine takes "say so" as an argument */
        K_RIOT, K_ATTACK, K_BIG, K_GIRLS,        /* one-way in the game; the menu puts back what they changed */
-       K_WEATHER_OFF, K_SPEED_OFF, K_SKIN };
+       K_WEATHER_OFF, K_SPEED_OFF, K_SKIN,
+       K_MONEY };
 struct item { const char *label; u8 kind, sticky; u16 arg; u32 fn, flag; };
 struct folder { const char *title; const struct item *items; u8 n, parent; };
 
-enum { F_ROOT, F_VEHICLES, F_PLAYER, F_SKINS, F_WEATHER, F_WORLD, F_PEOPLE, F_MORE, F_LIST };
+enum { F_ROOT, F_VEHICLES, F_PLAYER, F_SKINS, F_WEATHER, F_WORLD, F_PEOPLE, F_MORE, F_SURE, F_LIST };
 enum { L_CARS = 0, L_BOATS = 1, L_HELIS = 3, L_BIKES = 5, L_PEDS = 9 };     /* what F_LIST is showing */
 
 #define DIR(l, to)        { l, K_FOLDER, 0, to, 0, 0 }
@@ -79,6 +83,7 @@ enum { L_CARS = 0, L_BOATS = 1, L_HELIS = 3, L_BIKES = 5, L_PEDS = 9 };     /* w
 #define SW(l, fn, flag)   { l, K_CHEAT, 0, 0, fn, flag }
 #define ACT(l, kind)      { l, kind, 0, 0, 0, 0 }
 #define SKIN(l, n)        { l, K_SKIN, 0, n, 0, 0 }
+#define PERSON(l, fn)     { l, K_SKIN, 0, 0, fn, 0 }            /* the game picks who */
 
 static const struct item ROOT[] = {
     DIR("Vehicles", F_VEHICLES), DIR("Player", F_PLAYER), DIR("Skins", F_SKINS), DIR("Weather", F_WEATHER),
@@ -91,7 +96,11 @@ static const struct item VEHICLES[] = {
 static const struct item PLAYER[] = {
     { "Full health", K_ARG, 0, 0, 0x91C4C, 0 }, DO("Full armour", 0x922C5), DO("Weapons: set 1", 0x9181E),
     DO("Weapons: set 2", 0x9198F), DO("Weapons: set 3", 0x91AE7), DO("Wanted level up", 0x922FC),
-    DO("Clear wanted level", 0x92353), DO("Random outfit", 0x920AB), DO("Wasted", 0x92635),
+    DO("Clear wanted level", 0x92353), ACT("Add $10,000", K_MONEY),
+    DIR("Wasted", F_SURE),
+};
+static const struct item SURE[] = {                     /* too easy to pick by accident: ask, with "No" already chosen */
+    DIR("No", F_PLAYER), DO("Yes", 0x92635),
 };
 static const char *const SKIN_NAME[] = {
     0, "igbuddy", "igcandy", "igken", "ighlary", "igjezz", "igphil", "igsonny", "igmerc", "igdick", "igdiaz",
@@ -100,18 +109,19 @@ static const char *const SKIN_NAME[] = {
     "spandxa", "spandxb", "printra", "printrb", "printrc",
 };
 static const struct item SKINS[] = {                    /* on foot only, as the game has it */
-    SKIN("Tommy (back to normal)", 0), SKIN("Lance Vance", 1), SKIN("Candy Suxxx", 2), SKIN("Ken Rosenberg", 3),
+    SKIN("Tommy (back to normal)", 0), PERSON("Random person", 0x920AB), SKIN("Lance Vance", 1), SKIN("Candy Suxxx", 2), SKIN("Ken Rosenberg", 3),
     SKIN("Hilary King", 4), SKIN("Jezz Torrent", 5), SKIN("Phil Cassidy", 6), SKIN("Sonny Forelli", 7),
     SKIN("Mercedes", 8), SKIN("Love Fist Dick", 9), SKIN("Ricardo Diaz", 10),
     DIR("More characters", F_MORE), VEH("Street people", L_PEDS),
 };
 static const struct item MORE[] = {
+    /* 28 and 29 (sfrenda, sfrendb: "Friend 1" and "Friend 2") are left out: both crash the game, the others don't */
     SKIN("Lance Vance 2", 11), SKIN("Hilary King 2", 12), SKIN("Mercedes 2", 13), SKIN("Phil Cassidy 2", 14),
     SKIN("Phil Cassidy 3", 15), SKIN("Colonel Cortez", 16), SKIN("Alex Shrub", 17), SKIN("Mike", 18),
     SKIN("Percy", 19), SKIN("Courier", 20), SKIN("Cameraman", 21), SKIN("Server", 22), SKIN("Floozy 1", 23),
-    SKIN("Floozy 2", 24), SKIN("Floozy 3", 25), SKIN("Shooter 1", 26), SKIN("Shooter 2", 27), SKIN("Friend 1", 28),
-    SKIN("Friend 2", 29), SKIN("Spandex 1", 30), SKIN("Spandex 2", 31), SKIN("Printer 1", 32),
-    SKIN("Printer 2", 33), SKIN("Printer 3", 34),
+    SKIN("Floozy 2", 24), SKIN("Floozy 3", 25), SKIN("Shooter 1", 26), SKIN("Shooter 2", 27),
+    SKIN("Spandex 1", 30), SKIN("Spandex 2", 31), SKIN("Printer 1", 32), SKIN("Printer 2", 33),
+    SKIN("Printer 3", 34),
 };
 static const struct item WEATHER[] = {
     ACT("Normal weather", K_WEATHER_OFF), DO("Sunny", 0x92384), DO("Extra sunny", 0x923BB), DO("Cloudy", 0x923F5),
@@ -140,6 +150,7 @@ static const struct folder FOLDER[] = {
     [F_WORLD]    = { "WORLD", WORLD, COUNT(WORLD), F_ROOT },
     [F_PEOPLE]   = { "PEOPLE", PEOPLE, COUNT(PEOPLE), F_ROOT },
     [F_MORE]     = { "CHARACTERS", MORE, COUNT(MORE), F_SKINS },
+    [F_SURE]     = { "ARE YOU SURE?", SURE, COUNT(SURE), F_PLAYER },
 };
 
 /* ------------------------------------------------------------------------------------------------ state */
@@ -148,7 +159,8 @@ static const struct folder FOLDER[] = {
 #define NMODELS  6500
 #define MODEL(i) U32(GAME(0x381AF8) + 4 * (i))
 
-static u8 armed, is_open, hold, placing;
+static u8 armed, is_open, placing, was_inside;
+static u32 carried, latched;            /* pad buttons, one bit each: see cheat_pad */
 static float slowfx;                    /* 0..1, how far into the slow-motion look */
 u8 __attribute__((used)) cal_hold;
 static u8 folder, sel[F_LIST + 1], top[F_LIST + 1], list_type;
@@ -422,6 +434,103 @@ static void spawn(int model)
     announce(1);
 }
 
+/* ------------------------------------------------------------------------------------------------ the muffle
+ * Every sound the console makes is a voice on its audio processor, and every voice has a filter of its own.  While the
+ * menu is open each one is switched to a two-pole low-pass, so engines, radio and speech sound like a club heard from
+ * the street.  The two voices playing the help box's beep ("Cheat activated") are left as they are.  The sound library
+ * keeps its own copy of these registers and is never told, so closing the menu only has to put back what was there.
+ */
+#define VOICES      256
+#define VOICES_3D   64                  /* 3D voices keep their second filter word, which holds their own settings */
+#define CUTSCENE  U8(0x43F43D)
+#define MUF_FMODE   0x10000u            /* filter mode 1: low-pass */
+#define MUF_DAMP    0xB5050000u         /* the filter word: damping (flat) over cutoff c, 8 kHz * 2^(c / 4096) */
+#define MUF_LOW     14396               /* c at rest is -MUF_LOW, about 700 Hz */
+#define SWEEP       300                 /* ms to close the filter down on opening, and to open it up again */
+#define SFX_HUD_L   356                 /* the beep's two samples */
+#define SFX_HUD_R   357
+#define PIO(m)      U32(0xFE820000u + (m))
+
+static u32 own[2][VOICES] MUFBSS;       /* the filter words as the game had them */
+static u8 changed[VOICES] MUFBSS;       /* bits 0-2: which registers are ours; 3-4: the game's filter mode */
+static u8 muffled MUFBSS;
+static u32 muf_fca MUFBSS, muf_at MUFBSS;   /* the word last written, and when */
+static int muf_ms MUFBSS;                  /* how far down the sweep is */
+
+/* one register of one voice, written the way the sound library writes it: at dispatch level, through the FIFO */
+MUF static void put(u32 voice, u32 method, u32 value)
+{
+    u8 irql = ((u8 (__attribute__((fastcall)) *)(u32))U32(0x28DF80))(2);    /* KfRaiseIrql(DISPATCH_LEVEL) */
+    int spin = 10000;
+    while ((PIO(0x10) >> 2) < 2 && --spin) ;
+    PIO(0x2F8) = voice;
+    PIO(method) = value;
+    ((void (__attribute__((fastcall)) *)(u32))U32(0x28DF2C))(irql);         /* KfLowerIrql */
+}
+
+/* the voices playing the beep: the game's note of each channel's sample, its buffer, the buffer's voice */
+MUF static void find_beep(u32 *keep)
+{
+    int ch, i;
+    for (ch = 0; ch <= 28; ch++) {
+        u32 sfx = U32(GAME(0x3D5C50) + 8 * ch), buf, voice;
+        if (sfx != SFX_HUD_L && sfx != SFX_HUD_R) continue;
+        buf = ch == 28 ? U32(GAME(0x2D3728)) : U32(GAME(0x2D3730) + 4 * ch);
+        if (!buf) continue;
+        voice = U32(buf - 0x10);
+        if (!voice) continue;
+        for (i = 0; i < U8(voice + 0x64) && i < 3; i++) {
+            u32 h = U16(voice + 0xC + 2 * i);
+            if (h < VOICES) keep[h >> 5] |= 1u << (h & 31);
+        }
+    }
+}
+
+MUF static void muffle(void)
+{
+    static const u16 at[3] = { 0x18, 0x74, 0x78 }, method[3] = { 0x318, 0x374, 0x378 };
+    u32 keep[VOICES / 32] = { 0 }, table = U32(GAME(0x223DD4)), h, k, fca;  /* the voices, where the library put them */
+    int ms, down;
+    if (!is_open && !muffled) return;
+    if (!table || table >= 0x08000000u) return;                             /* no sound hardware behind the library */
+    k = ticks();
+    if (!muffled) { muf_ms = 0; muf_at = k; }
+    ms = muf_ms + (is_open ? 1 : -1) * (int)(k - muf_at);
+    muf_at = k;
+    if (ms > SWEEP) ms = SWEEP;                 /* pausing, a cutscene or the option off: open at once */
+    if (ms < 0 || (!is_open && (CUTSCENE || U8(0x373924) || U8(0x373925) || !CH_ON))) ms = 0;
+    muf_ms = ms;
+    down = is_open || ms;
+    fca = MUF_DAMP | (u16)(-(MUF_LOW * ms / SWEEP));
+    if (down) find_beep(keep);
+    muffled = (u8)down;
+    for (h = 0; h < VOICES; h++) {
+        int on = down && !(keep[h >> 5] >> (h & 31) & 1);
+        if (!on && !changed[h]) continue;
+        for (k = 0; k < 3; k++) {
+            u32 now, want, ours;
+            if (k == 2 && h < VOICES_3D) continue;
+            now = U32(0x80000000u + table + h * 0x80 + at[k]);
+            ours = k ? muf_fca : (now & ~0x30000u) | MUF_FMODE;
+            want = k ? fca : ours;
+            if (on) {
+                if (now == want) continue;
+                if (!(changed[h] >> k & 1) || now != ours) {        /* whatever the game last put there */
+                    if (k) own[k - 1][h] = now;
+                    else changed[h] = (u8)((changed[h] & ~0x18) | (now >> 16 & 3) << 3);
+                }
+                changed[h] |= (u8)(1 << k);
+                put(h, method[k], want);
+            } else if (changed[h] >> k & 1) {
+                if (now == ours)                                            /* unless the game has moved on */
+                    put(h, method[k], k ? own[k - 1][h] : (now & ~0x30000u) | (changed[h] >> 3 & 3u) << 16);
+                changed[h] &= (u8)~(k ? 1 << k : 0x19);
+            }
+        }
+    }
+    muf_fca = fca;
+}
+
 /* ------------------------------------------------------------------------------------------------ input */
 static int rows(void) { return folder == F_LIST ? nlist : FOLDER[folder].n; }
 
@@ -437,14 +546,12 @@ static void close_menu(void)
 {
     if (!is_open) return;
     is_open = 0;
-    hold = 1;
     if (TIMESCALE == SLOW) TIMESCALE = saved_scale;
 }
 
 /* A cutscene or scripted scene (the game's black-bar flag, set even when Crystal's bars are off) plays at full speed:
  * the menu shuts and a working adrenaline pill is ended, as CPlayerPed::ClearAdrenaline does it.  Missions otherwise
  * carry on as normal, menu included. */
-#define CUTSCENE  U8(0x43F43D)
 
 static void cutscene_guard(void)
 {
@@ -471,7 +578,7 @@ static char outfit[12];                                     /* what Tommy had on
 
 static u32 player(void) { return U32(GAME(0x2CA200) + U8(0x373B2C) * 0x170); }
 
-static void remember_outfit(u32 ped)
+FAR static void remember_outfit(u32 ped)
 {
     const char *n = (const char *)(MODEL(0) + 4);
     int i;
@@ -688,6 +795,14 @@ static void move(int by, int wrap)
     if (s >= top[folder] + VIS) top[folder] = (u8)(s - VIS + 1);
 }
 
+/* A mission's payout (the script's ADD_SCORE): the wallet only, and the HUD counts up to it by itself.  Linked in the
+ * muffle's page, where there is room. */
+MUF static void payday(void)
+{
+    volatile int *money = (volatile int *)(GAME(0x2CA2A0) + U8(0x373B2C) * 0x170);
+    if (*money <= 99999999 - 10000) *money += 10000;              /* the HUD has eight digits */
+}
+
 static void activate(void)
 {
     const struct item *it;
@@ -701,7 +816,7 @@ static void activate(void)
     }
     it = &FOLDER[folder].items[sel[folder]];
     switch (it->kind) {
-    case K_FOLDER: folder = (u8)it->arg; break;
+    case K_FOLDER: folder = (u8)it->arg; sel[F_SURE] = 0; break;
     case K_VEHICLES:
         if (list_type != it->arg) sel[F_LIST] = top[F_LIST] = 0;
         build_list(it->arg);
@@ -715,13 +830,19 @@ static void activate(void)
     case K_BIG: toggle_big(it); break;
     case K_WEATHER_OFF: U16(0x3C2F4C) = 0xFFFF; say("The weather is its own again"); announce(0); break;
     case K_SPEED_OFF: saved_scale = 1.0f; say("Normal speed when you close"); announce(0); break;
-    case K_SKIN: wear(it->arg); break;
+    case K_MONEY: payday(); announce(1); break;
+    case K_SKIN:
+        if (!it->fn) { wear(it->arg); break; }
+        if (player()) remember_outfit(player());            /* so "back to normal" gives back the same clothes */
+        run_cheat(it->fn); announce(1);
+        break;
     default:
         if (it->flag && U8(it->flag)) {                     /* switch it off ourselves: some cheats only set */
             U8(it->flag) = 0;
             if (it->flag == GAME(0x3CFD2E)) drop_followers();
             announce(0);
         } else { run_cheat(it->fn); announce(1); }
+        if (folder == F_SURE) folder = F_PLAYER;
     }
 }
 
@@ -768,7 +889,7 @@ void __attribute__((used)) cheat_pad(u32 pad)
 {
     volatile s16 *p = (volatile s16 *)(pad + 0x18);
     int l3, r3, i, playing, calib, paused;
-    u32 hit, ped;
+    u32 hit, ped, down = 0;
     if (pad != GAME(0x441058)) return;
     l3 = p[P_L3] != 0; r3 = p[P_R3] != 0;
     if (!l3 && !r3) armed = 1;                              /* one toggle per click of the pair */
@@ -793,8 +914,11 @@ void __attribute__((used)) cheat_pad(u32 pad)
         if (hit & M_DOWN) move(1, 1);
         if (hit & (M_LEFT | M_LT)) move(-VIS + 1, 0);
         if (hit & (M_RIGHT | M_RT)) move(VIS - 1, 0);
-        if (hit & M_B) folder = folder == F_LIST ? (list_type == L_PEDS ? F_SKINS : F_VEHICLES) : FOLDER[folder].parent;
-        if (hit & M_A) activate();
+        if (hit & M_B) {                                    /* back; from the top folder, out */
+            if (folder == F_ROOT) close_menu();
+            else folder = folder == F_LIST ? (list_type == L_PEDS ? F_SKINS : F_VEHICLES) : FOLDER[folder].parent;
+        }
+        if ((hit & M_A) && is_open) activate();
     } else if (calib && CH_ON) {
         hit = presses(p);
         if (!placing) {
@@ -805,13 +929,23 @@ void __attribute__((used)) cheat_pad(u32 pad)
         } else place_step(hit, p);
     } else prev = 0;
 
+    /* While the menu is open (or being placed) the game sees nothing.  Afterwards the sticks are the game's at once,
+     * and so is anything that was already held on the way in; only presses made inside wait to be let go. */
+    for (i = P_LT; i < P_N; i++) if (p[i] > 30) down |= 1u << i;
     if (placing) cal_hold = 1;
-    if (is_open || hold || cal_hold) {                      /* the game sees nothing until the buttons are let go */
-        int any = 0;
-        for (i = P_LT; i < P_N; i++) any |= p[i];
+    if (is_open || placing) {
+        if (!was_inside) carried = is_open ? down : 0;
+        carried &= down;
+        was_inside = 1;
         for (i = 0; i < P_N; i++) p[i] = 0;
-        if (!any && !is_open) { hold = 0; if (!placing) cal_hold = 0; }
+    } else {
+        if (was_inside) latched = down & ~carried;
+        was_inside = 0;
+        latched &= down;
+        for (i = P_LT; i < P_N; i++) if (latched >> i & 1) p[i] = 0;
+        if (!latched) cal_hold = 0;
     }
+    muffle();
 }
 
 /* ------------------------------------------------------------------------------------------------ drawing */
@@ -850,17 +984,26 @@ static void line(float x, float y, float size, u32 rgba, int align, const char *
     text(x, y, size, rgba, align, wide(s));
 }
 
+/* vehicles are all made on the one spot: a few boats inside each other and the next one brings the game down */
+FAR static void vehicle_warning(float x, float y)
+{
+    line(x, y, 0.66f, PINK, T_LEFT, "Spawning too many vehicles");
+    line(x, y + 12.0f * uy, 0.66f, PINK, T_LEFT, "at once can crash the game");
+}
+
 static void draw_panel(int demo)
 {
     float W = (float)I32(0x2C090C), H = (float)I32(0x2C0908), squeeze, unit, w, h, x, y, rowh, headh, footh, pad;
     u32 keep[22], f = demo ? F_ROOT : folder;
     volatile u32 *font = (volatile u32 *)GAME(0x5185E8);              /* the game's text settings */
-    int i, n, first, s;
+    int i, n, first, s, warn;
     squeeze = F32(0x5D4438) != 0.0f ? F32(0x5D4438) : F32(0x52A8EC);
     if (!(squeeze > 0.1f)) squeeze = 1.0f;
     unit = H / 480.0f * (float)(CH_SIZE ? CH_SIZE : 100) * 0.01f;
     uy = unit; ux = unit / squeeze;
     rowh = 19.0f * uy; headh = 26.0f * uy; footh = 20.0f * uy; pad = 8.0f * ux;
+    warn = !demo && f == F_LIST && (list_type == L_CARS || list_type == L_BIKES || list_type == L_BOATS);
+    if (warn) footh += 24.0f * uy;                          /* two more lines for the warning */
     w = 244.0f * ux; h = headh + (float)VIS * rowh + footh;
     x = 30.0f * H / 480.0f / squeeze + (float)CH_X * W * 0.01f;
     y = 88.0f * H / 480.0f + (float)CH_Y * H * 0.01f;
@@ -915,6 +1058,7 @@ static void draw_panel(int demo)
 
     {
         float ty = y + h - footh + 4.0f * uy;
+        if (warn) { vehicle_warning(x + pad, ty); ty += 24.0f * uy; }
         if (demo) line(x + pad, ty, 0.66f, SOFT, T_LEFT, placing ? "LT/RT size   X reset   B done" : "Y to move and size");
         else if (note && ticks() - note_at < 2500u) line(x + pad, ty, 0.70f, PINK, T_LEFT, note);
         else if (f == F_PEOPLE) line(x + pad, ty, 0.66f, SOFT, T_LEFT, "SAVES: stays in your save game");
@@ -928,11 +1072,11 @@ static void draw_panel(int demo)
 #define BANDS 24
 FAR static void vignette(float amount)
 {
-    float W = (float)I32(0x2C090C), H = (float)I32(0x2C0908), dx = W * 0.17f / BANDS, dy = H * 0.24f / BANDS;
+    float W = (float)I32(0x2C090C), H = (float)I32(0x2C0908), dx = W * 0.21f / BANDS, dy = H * 0.29f / BANDS;
     int i;
     for (i = 0; i < BANDS; i++) {
         float f = (float)(BANDS - i) / (float)BANDS, a = (float)i, b = (float)(i + 1);
-        u32 c = RGBA(4, 2, 0, (int)(78.0f * f * f * amount));
+        u32 c = RGBA(4, 2, 0, (int)(100.0f * f * f * amount));
         box(a * dx, 0.0f, b * dx, H, c);
         box(W - b * dx, 0.0f, W - a * dx, H, c);
         box(0.0f, a * dy, W, b * dy, c);
@@ -987,6 +1131,7 @@ void __attribute__((used)) cheat_draw(void)
     drawn_at = ticks();
     cutscene_guard();                                       /* after the game's own logic, before time next advances */
     slow_look();
+    muffle();                                               /* again after the audio has started this frame's sounds */
     if (!is_open) return;
     if (TIMESCALE != SLOW) {                                /* the pill writes its speed every frame: keep it for later */
         saved_scale = TIMESCALE;
@@ -1001,6 +1146,20 @@ void __attribute__((used)) cheat_cal_draw(const u32 *state)
     if (!CH_ON || !state || *state != 2) return;
     cal_at = ticks();
     draw_panel(1);
+}
+
+/* The black backdrop of the save screen and the dialog boxes is a shape in the game's menu files: 640.4 x 479 on a
+ * 640 x 480 canvas, its edges lying on the screen's own, so slivers of the world show along the left and bottom.  As
+ * a shape is read in, that one rectangle (known by its exact corners) is made larger than the screen on every side.
+ * The overhang is clipped, whatever shape the screen is.  Six words a corner: x, y, then what the edge is drawn with. */
+__attribute__((used)) void backdrop_fit(unsigned *v, int n)
+{
+    int i;
+    if (n != 5 || v[0] != 0x43A0199Au || v[1] != 0x436F8000u || v[12] != 0xC3A0199Au || v[13] != 0xC36F8000u) return;
+    for (i = 0; i < 5; i++) {
+        v[6 * i] = (v[6 * i] & 0x80000000u) | 0x43B00000u;                 /* 320.2 -> 352 */
+        v[6 * i + 1] = (v[6 * i + 1] & 0x80000000u) | 0x43840000u;         /* 239.5 -> 264 */
+    }
 }
 
 /* ------------------------------------------------------------------------------------------------ CrystalHD.ini */
@@ -1088,6 +1247,10 @@ __asm__(
     "  pushl 276(%esp)\n  call cheat_cal_draw\n  addl $4, %esp\n"    /* 236 + 32 + 4 flags, + 4 return address */
     RESTORE
     "  ret\n"
+    ".globl backdrop_stub\n"            /* replaces "mov [esi],ebx; testb $4,8(edi)" at 0x1AB8FD: corners (ebx) just read */
+    "backdrop_stub:\n"
+    "  pushal\n  cld\n  pushl 4(%esi)\n  pushl %ebx\n  call backdrop_fit\n  addl $8, %esp\n  popal\n"
+    "  movl %ebx, (%esi)\n  testb $4, 8(%edi)\n  ret\n"      /* the game branches on that test next */
     ".globl cheat_cal_input\n"          /* replaces: call 0x5E5B7E (state, event) while placing the menu */
     "cheat_cal_input:\n"
     "  cmpb $0, cal_hold\n  je 1f\n  movl $1, %eax\n  ret\n"

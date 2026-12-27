@@ -97,10 +97,10 @@ static const struct { const char *label, *help; unsigned char kind, n; const cha
     [I_FOL]   = { "Camera Follow", "Camera Follow: how tightly the camera follows you.", K_BAR, 10, {0} },
     [I_FOV]   = { "FOV", "FOV: how wide the view is in normal play.", K_BAR, 5, {0} },
     [I_FPS]   = { "Frame Rate *", "Frame Rate: 30 or 60 frames per second.", K_RADIO, 2, { "30 FPS", "60 FPS" } },
-    [I_AA]    = { "Anti-Aliasing *", "Anti-Aliasing: smoother edges at 720p, lower frame rate.", K_RADIO, 2, { "Off", "On" } },
-    [I_RD]    = { "Render Distance", "Render Distance: how far out objects draw.", K_BAR, 9, {0} },
-    [I_PED]   = { "Ped Density", "Ped Density: how many people are on the streets.", K_BAR, 7, {0} },
-    [I_TRF]   = { "Traffic Density", "Traffic Density: how many vehicles are on the roads.", K_BAR, 5, {0} },
+    [I_AA]    = { "Anti-Aliasing *", "Anti-Aliasing: smoother edges, lower frame rate.", K_RADIO, 2, { "Off", "On" } },
+    [I_RD]    = { "Render Distance", "Render Distance: how far out objects draw.", K_BAR, 11, {0} },
+    [I_PED]   = { "Ped Density", "Ped Density: how many people are on the streets.", K_BAR, 9, {0} },
+    [I_TRF]   = { "Traffic Density", "Traffic Density: how many vehicles are on the roads.", K_BAR, 9, {0} },
     [I_TLT]   = { "Rich Lighting", "Rich Lighting: the brighter Trails ambient light. Free to run.", K_RADIO, 2, { "Off", "On" } },
     [I_TCO]   = { "Colour Boost", "Colour Boost: the Trails colours. Cheap with Motion Blur off.", K_RADIO, 2, { "Off", "On" } },
     [I_TBL]   = { "Motion Blur", "Motion Blur: ghosting of past frames. Costs frame rate.", K_RADIO, 2, { "Off", "On" } },
@@ -139,9 +139,9 @@ static int get(const unsigned *st, int id)
     case I_FOV:   return clampi(((int)FOVV - 70) / 5, 0, 4);
     case I_FPS:   return (FLG >> 1) & 1;
     case I_AA:    return AAV ? 1 : 0;
-    case I_RD:    return clampi(((int)RDB - 100) / 10, 0, 8);
-    case I_PED:   return clampi(((int)PDB - 50) / 25, 0, 6);
-    case I_TRF:   return clampi(((int)TDB - 50) / 25, 0, 4);
+    case I_RD:    return clampi(((int)RDB - 100) / 10, 0, 10);
+    case I_PED:   return clampi((int)PDB / 25, 0, 8);
+    case I_TRF:   return clampi((int)TDB / 25, 0, 8);
     case I_TLT: case I_TCO: case I_TBL: return trail_on(id - I_TLT);
     case I_DZ:    return (FLG & 8) ? 1 : 0;
     case I_CHEAT: return U8(0x609FF0) ? 1 : 0;
@@ -220,8 +220,8 @@ static int set(unsigned *st, int id, int v)
     case I_FPS:   flip(TOG2_FN); break;
     case I_AA:    put(&AAV, v, 0); break;
     case I_RD:    put(&RDB, 100 + 10 * v, 1); break;
-    case I_PED:   put(&PDB, 50 + 25 * v, 1); break;
-    case I_TRF:   put(&TDB, 50 + 25 * v, 1); break;
+    case I_PED:   put(&PDB, 25 * v, 1); break;
+    case I_TRF:   put(&TDB, 25 * v, 1); break;
     case I_TLT: case I_TCO: case I_TBL: set_trail(id - I_TLT, v); break;
     case I_DZ:    flip(TOG8_FN); break;
     }

@@ -32,6 +32,7 @@ static unsigned menu_scene(void)
 
 #define F32(a) (*(volatile float *)(a))
 #define PROMPT_ROW 4
+#define PROMPT_OBJ U32(0x5D4094)        /* the prompt line's object, while the scene being drawn has drawn it */
 
 static int on_display_page(void) { return U32(0x5A5218) == 6 && U32(0x5A521C) == 6; }
 
@@ -50,7 +51,7 @@ static int is_heading(const unsigned short *s)
 
 /* The text being drawn: the string to draw, or 0 to draw nothing.  Objects (of the 344): 300-304 and 307-311 are
  * the five row labels and their second copies; 298, 299, 305 and 306 hold the On/Off and radar value texts. */
-__attribute__((used)) const void *dsp_text(unsigned obj, const void *str)
+__attribute__((used)) const void *dsp_text(unsigned obj, const void *str, unsigned font)
 {
     static const unsigned short ROW[5][32] = {      /* R, M and L lower case: see fix() */
         u"WElCOmE TO CrYSTAl EDITION", u"All SETTINGS NOW lIVE IN", u"CrYSTAl CONFIG", u"ENJOY YOUr STAY IN VICE CITY",
@@ -61,8 +62,13 @@ __attribute__((used)) const void *dsp_text(unsigned obj, const void *str)
     d = obj - base;
     if (d % OBJ == 0) {
         unsigned n = d / OBJ, row_no = n - 307 < 5 ? n - 307 : n - 300;
-        if (row_no < 5)         /* the prompt line waits until the page is entered: its A button only draws then */
-            return row_no == PROMPT_ROW && !on_display_page() ? 0 : ROW[row_no];
+        if (row_no < 5) {
+            if (row_no != PROMPT_ROW) return ROW[row_no];
+            if (!on_display_page()) return 0;   /* the prompt line waits until the page is entered */
+            PROMPT_OBJ = obj;                   /* its A button is drawn after the scene, in the line's own font */
+            if (IS_PTR(font) && U32(font + 0x12C) == 0x1A76F0) U32(0x5D4068) = font;
+            return ROW[row_no];
+        }
     }
     for (i = 0; i < 4; i++) {
         unsigned k = kids(base + VALUES[i][0] * OBJ, VALUES[i][1]);
@@ -73,7 +79,7 @@ __attribute__((used)) const void *dsp_text(unsigned obj, const void *str)
 }
 
 __asm__(".text\n.globl dsp_text_entry\ndsp_text_entry:\n"      /* in place of the jmp to the text routine; ebx = object */
-        "  pushal\n  pushl 40(%esp)\n  pushl %ebx\n  call dsp_text\n  addl $8, %esp\n"
+        "  pushal\n  pushl 36(%esp)\n  pushl 44(%esp)\n  pushl %ebx\n  call dsp_text\n  addl $12, %esp\n"
         "  testl %eax, %eax\n  jz 1f\n  movl %eax, 40(%esp)\n  popal\n  jmp G_TEXT\n"
         "1: popal\n  ret\n");
 
@@ -82,19 +88,20 @@ __asm__(".text\n.globl dsp_text_entry\ndsp_text_entry:\n"      /* in place of th
  * with the button's place in the two words after. */
 #define PROMPT_MAGIC 0x41427574u
 
-static void prompt_button(unsigned base)
+static void prompt_button(void)
 {
     unsigned st[62];                                /* the menu may have no writable data of its own */
     volatile unsigned *clear = st;
     unsigned i;
-    unsigned row = base + (300 + PROMPT_ROW) * OBJ, font = U32(0x5D4068);
+    unsigned row = PROMPT_OBJ, font = U32(0x5D4068);
     union { float f; unsigned u; } x, y;
-    if (!font || U32(0x5D4240) || (U32(row + 8) & 0x1000004u) != 4) return;     /* (the line itself is not up) */
+    if (!row || !font || U32(0x5D4240)) return;                             /* (the line was not drawn) */
     for (i = 0; i < 62; i++) clear[i] = 0;
     /* the scene is 640 x 480 stretched over the screen, y negative downwards; the gap in the line starts 55 font
-     * units in and is 33 wide, a font unit being 1.25 */
-    x.f = (F32(row + 0x10 + 48) + (55.0f + 16.5f) * 1.25f) * (float)U32(0x2C090C) / 640.0f;
-    y.f = -(F32(row + 0x10 + 52) + 15.7f) * (float)U32(0x2C0908) / 480.0f;
+     * units in and is 33 wide, a font unit being 1.25; on screen the space left between the words is centred a little to
+     * the right of that, and their middle a little higher (measured off a 720p picture of the page) */
+    x.f = (F32(row + 0x10 + 48) + (55.0f + 16.5f) * 1.25f + 5.75f) * (float)U32(0x2C090C) / 640.0f;
+    y.f = -(F32(row + 0x10 + 52) + 19.0f) * (float)U32(0x2C0908) / 480.0f;
     st[0] = PROMPT_MAGIC; st[1] = x.u; st[2] = y.u;
     /* the renderer fits its text to a panel given here (left, right, x and y scale): wide and 1:1, so it can't
      * squeeze the letter or divide by nothing */
@@ -123,6 +130,7 @@ __attribute__((used)) unsigned dsp_draw(void *arg)
                 moved |= 1u << i;
             }
         }
+    PROMPT_OBJ = 0;
     r = ((unsigned (*)(void *))0x1AF920)(arg);
     if (bar) U32(bar + 8) |= 4;
     for (i = 0; i < 2; i++)
@@ -132,7 +140,7 @@ __attribute__((used)) unsigned dsp_draw(void *arg)
             m[0] = was[i][0]; m[12] = was[i][1]; m[13] = was[i][2];
             U32(o + 8) |= 2;
         }
-    if (base && on_display_page()) prompt_button(base);
+    if (base) prompt_button();
     return r;
 }
 
@@ -154,4 +162,58 @@ __attribute__((used)) int dsp_pad(int index, int value)
     if (!U32(0x5D4080) || U32(0x5A5218) != 6 || U32(0x5A521C) != 6 || !menu_scene()) return r;
     if (index == 0 && U32(0x5D4410) - 0x29 < 4) return r;       /* somehow below the top row: let it go back up */
     return 1;
+}
+
+/* One press in, one press out.  Entering the page is only a doorway: on the first frame its row is live Crystal Config
+ * is opened as if A had been pressed there, and when Crystal Config closes the page is backed out of with a B of our
+ * own.  DSP_STEP: 0 nothing yet, 1 asked to open, 2 open (or just closed), 3 done, waiting for the page to be left.
+ * If it will not open, the page is left as it was, A and B working as before. */
+#define DSP_STEP (*(volatile unsigned char *)0x600FF0)
+#define DSP_AWAY (*(volatile unsigned char *)0x600FF1)
+
+/* Start while Crystal Config is open goes straight back to the game.  The settings are written as B would write them,
+ * the popup is dropped by the game's own reset, and the pause menu is ended as its EVENT_EndMenu (0x1853B5) does.
+ * Pad slot 14 is Start (the slot the game reads to pause).  A Start that cancels a button capture stays that. */
+#define START_NOW  (*(volatile short *)0x44108C)
+#define START_WAS  (*(volatile short *)0x4410BA)
+#define FE_OPEN    (*(volatile unsigned char *)0x5A4BB4)     /* frontend +0x4C */
+#define FE_PAUSED  (*(volatile unsigned char *)0x5A4BD9)     /* +0x71: opened from the game */
+#define FE_CREDITS (*(volatile unsigned char *)0x5A4BFC)     /* +0x94 */
+
+void save_prefs(void);
+int ctl_busy(void);
+unsigned call_fn(unsigned fn, unsigned eax, unsigned ecx);
+
+static int dsp_resume(void)
+{
+    if (U32(0x5D4230) != 2 || !START_NOW || START_WAS || ctl_busy()) return 0;
+    if (!FE_OPEN || !FE_PAUSED || FE_CREDITS) return 0;
+    save_prefs();
+    call_fn(0x5E7CCB, 0, 0);
+    __asm__ volatile("pushal\n xor %%eax, %%eax\n mov $0x5D52EB, %%ecx\n call *%%ecx\n"     /* popup: closed */
+                     " mov $0x18928B, %%eax\n call *%%eax\n movl $10, 0x10(%%eax)\n"        /* as the game's Start */
+                     " mov $0x5A4B68, %%ecx\n mov $0x1853B5, %%eax\n call *%%eax\n popal"
+                     : : : "memory", "cc");
+    DSP_STEP = 3;                                   /* done with this visit: no A, no B of our own */
+    return 1;
+}
+
+__attribute__((used)) void dsp_auto(void)
+{
+    if (dsp_resume()) { ((void (*)(void))0x5D5D47)(); return; }
+    int here = U32(0x5A5218) == 6 && U32(0x5A521C) == 6;
+    int live = here && U32(0x5D4080) && U32(0x5D4410) == 0x28 && menu_scene();
+    if (U32(0x5D4230)) { DSP_STEP = 2; DSP_AWAY = 0; }
+    else if (!here) { DSP_STEP = 0; DSP_AWAY = 0; }
+    else if (!live) { if (DSP_STEP && ++DSP_AWAY > 8) { DSP_STEP = 0; DSP_AWAY = 0; } }
+    else {
+        DSP_AWAY = 0;
+        if (DSP_STEP == 0) { U32(0x5D4070) = 4; DSP_STEP = 1; }
+        else if (DSP_STEP == 2) {
+            DSP_STEP = 3;                   /* 0x1832E8: the menu's own button routine; 5 is B */
+            __asm__ volatile("pushal\n push $0x80\n mov $5, %%edx\n mov $0x5A4B68, %%eax\n"
+                             " mov $0x1832E8, %%ecx\n call *%%ecx\n popal" : : : "memory", "cc");
+        } else if (DSP_STEP == 1) DSP_STEP = 3;
+    }
+    ((void (*)(void))0x5D5D47)();           /* what was here: it acts on the press */
 }

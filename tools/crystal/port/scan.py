@@ -6,8 +6,9 @@ from amap import XBE, x0, md, fields
 
 P = XBE(open(sys.argv[1] if len(sys.argv) > 1 else '/tmp/w/P92.xbe', 'rb').read())
 NEW = [s for s in P.secs if s['name'].startswith('.cr')]
+DATA = (0x637000, 0x661000)       # the weapon icon art: packed bytes, never to be read as code or as addresses
 def injected(t):
-    return any(s['va'] <= t < s['va'] + s['vs'] for s in NEW)
+    return not DATA[0] <= t < DATA[1] and any(s['va'] <= t < s['va'] + s['vs'] for s in NEW)
 
 # ---- patched bytes of the stock sections
 patched = []
@@ -107,7 +108,7 @@ def full():
     r = set(roots)
     for s in NEW:                       # functions nothing names directly (old popup handlers, switch targets)
         raw = P.d[s['ra']:s['ra'] + s['rs']]
-        r |= {s['va'] + k for k in range(len(raw) - 3) if raw[k:k + 3] == b'\x55\x89\xe5'}
+        r |= {s['va'] + k for k in range(len(raw) - 3) if raw[k:k + 3] == b'\x55\x89\xe5' and injected(s['va'] + k)}
     while True:
         seen, bad = descend(r)
         covered = set()
@@ -120,7 +121,7 @@ def full():
             raw = P.d[s['ra']:s['ra'] + s['rs']]
             for k in range(len(raw) - 3):
                 t = struct.unpack_from('<I', raw, k)[0]
-                if injected(t) and s['va'] + k not in covered and t not in covered and looks_like_entry(t): more.add(t)
+                if injected(t) and injected(s['va'] + k) and s['va'] + k not in covered and t not in covered and looks_like_entry(t): more.add(t)
         if not more - r:
             return seen, bad, covered
         r |= more
@@ -138,9 +139,10 @@ def full_all():
             if s['name'] not in ('.crcode', '.crx'): continue
             v = s['va']
             while v < s['va'] + s['vs']:
+                if v == DATA[0]: v = DATA[1]; continue
                 if v in covered or P.bytes(v, 1) == b'\0': v += 1; continue
                 e = v
-                while e < s['va'] + s['vs'] and e not in covered: e += 1
+                while e < s['va'] + s['vs'] and e not in covered and e != DATA[0]: e += 1
                 blob = P.bytes(v, e - v)
                 ins = list(md.disasm(blob, v))
                 if sum(i.size for i in ins) != len(blob):

@@ -13,6 +13,8 @@
 /* what the stubs leave on the stack */
 struct frame { u8 fpu[108]; u8 xmm[128]; u32 edi, esi, ebp, esp, ebx, edx, ecx, eax, flags, ret, arg[8]; };
 
+#define HUD_WPN __attribute__((section(".wpn.text")))   /* the radar's own area is full */
+
 static struct art rim, cross, arrow, helpbox;
 static int sprites;                              /* 0 not tried, 1 ok, -1 failed */
 static float cross_rect[4];
@@ -70,7 +72,7 @@ static void quad(float x1, float y1, float x2, float y2, float u1, float v1, flo
 }
 
 /* ---------------------------------------------------------------- weapon box: drawn over the icon, under the ammo */
-static void weapon_rim(float x1, float y1, float w, float h)
+HUD_WPN static void weapon_rim(float x1, float y1, float w, float h)
 {
     float ox, oy;
     if (w < 8.0f || h < 8.0f || !hud_ready()) return;
@@ -81,14 +83,6 @@ static void weapon_rim(float x1, float y1, float w, float h)
     quad(ox, oy, ox + w * (100.0f / 96.0f), oy + h * (100.0f / 96.0f), 0, 0, 1, 1, 0xFFFFFFFFu);
 }
 
-void __attribute__((used)) rim_rect(struct frame *f)
-{
-    const float *r = (const float *)f->ret;           /* the stub keeps the icon's rect where ret would be */
-    float x1 = r[0] < r[2] ? r[0] : r[2], x2 = r[0] < r[2] ? r[2] : r[0];
-    float y1 = r[1] < r[3] ? r[1] : r[3], y2 = r[1] < r[3] ? r[3] : r[1];
-    weapon_rim(x1, y1, x2 - x1, y2 - y1);
-}
-
 static float as_float(u32 bits)
 {
     union { u32 u; float f; } x;
@@ -96,18 +90,35 @@ static float as_float(u32 bits)
     return x.f;
 }
 
-void __attribute__((used)) rim_xlu(struct frame *f)
+#include "wpn.c"
+
+HUD_WPN void __attribute__((used)) rim_rect(struct frame *f)
+{
+    const float *r = (const float *)f->ret;           /* the stub keeps the icon's rect where ret would be */
+    float x1 = r[0] < r[2] ? r[0] : r[2], x2 = r[0] < r[2] ? r[2] : r[0];
+    float y1 = r[1] < r[3] ? r[1] : r[3], y2 = r[1] < r[3] ? r[3] : r[1];
+    if (wpn_done) { wpn_done = 0; return; }
+    weapon_rim(x1, y1, x2 - x1, y2 - y1);
+}
+
+HUD_WPN void __attribute__((used)) rim_xlu(struct frame *f)
 {
     float hw = as_float(f->arg[2]), hh = as_float(f->arg[3]);
     float cx = F32(0x600F78), bottom = F32(0x600F7C); /* left there by the ammo-centring stub */
+    if (wpn_done) { wpn_done = 0; return; }
     weapon_rim(cx - hw, bottom - 2.0f * hh, 2.0f * hw, 2.0f * hh);
 }
 
 /* the calibration screen's sample weapon: the same frame the game gets, over the same real icon */
-void __attribute__((used)) cal_rim(struct frame *f)
+HUD_WPN void __attribute__((used)) cal_rim(struct frame *f)
 {
     const float *r = (const float *)(f->ebp - 0x114);   /* x, y, w, h of the sample icon */
+    u8 **tex = *(u8 ***)0x519A58;                     /* the fist, which is what the sample shows */
+    struct art *a = hud_ready() && tex ? wpn_copy(*tex) : 0;
     weapon_rim(r[0], r[1], r[2], r[3]);
+    if (!a) return;
+    RwRenderStateSet(1, (int)a->raster);
+    quad(r[0], r[1], r[0] + r[2], r[1] + r[3], 0, 0, 1, 1, 0xFFFFFFFFu);
 }
 
 /* ---------------------------------------------------------------- crosshair and player arrow: swap the sprite */
@@ -532,6 +543,7 @@ __asm__(
     "  ret $12\n"
     ".globl hud_xlu_stub\n"           /* replaces: call 0x5ECDA0 (10 stack args, x in xmm1) */
     "hud_xlu_stub:\n"
+    CALLC(wpn_xlu)
     "  .rept 10\n  pushl 40(%esp)\n  .endr\n"
     "  call game_icon_xlu\n"
     "  addl $40, %esp\n"
@@ -539,6 +551,7 @@ __asm__(
     "  ret\n"
     ".globl hud_rect_stub\n"          /* replaces: call 0x5ECDD0 (eax rect, ecx colour, sprite on stack; callee pops) */
     "hud_rect_stub:\n"
+    CALLC(wpn_rect)
     "  pushl %eax\n"
     "  pushl 8(%esp)\n"
     "  call game_icon_rect\n"
