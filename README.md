@@ -91,15 +91,17 @@ In the ini these live under `[Controls]`. Use `Default`, `A`, `B`, `X`, `Y`, `Bl
 </details>
 
 #### A Busier, Deeper City
-Push render distance to 180%, pedestrians to 200% and traffic to 150%. All three start at the stock values.
+Push render distance, pedestrian density and traffic density to 200%, or reduce it to 0%. All three start at the stock values. 
+> While currently unobserved, increasing/decreasing these values to 200% and/or 0% could cause unexpected behaviour 
 
 <p align="center"><img src="docs/images/world.png" alt="World tab" width="100%"></p>
 
 #### Cutscenes
-Keep the original bars, use even bars sized for your screen, or turn them off. Subtitles get a translucent backing and sit low, inside the bar when there is one.
+Keep original uneven bars, or corrected and sized for your screen, or turn them off entirely. 
+Subtitles get a translucent backing with subtitles turned off, and sit inside the cutscene bars when they're turned on.
 
 #### Cheat Menu
-Turn it on in Crystal Config, then click both sticks in game. The game speed slows while you browse. It is off by default.
+Turn it on in Crystal Config, then click both sticks in game. The game speed slows, and audio gets a low-pass filter while you browse. It is off by default.
 
 <p align="center"><img src="docs/images/cheats.png" alt="Cheat menu lists" width="100%"></p>
 
