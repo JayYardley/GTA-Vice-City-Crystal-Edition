@@ -91,8 +91,8 @@ In the ini these live under `[Controls]`. Use `Default`, `A`, `B`, `X`, `Y`, `Bl
 </details>
 
 #### A Busier, Deeper City
-Push render distance, pedestrian density and traffic density to 200%, or reduce it to 0%. All three start at the stock values. 
-> While currently unobserved, increasing/decreasing these values to 200% and/or 0% could cause unexpected behaviour 
+Push render distance, pedestrian density and traffic density to 200%. All three start at the stock values. 
+> While currently unobserved, increasing/decreasing these values to 200% and/or 0% could cause unexpected behaviour. Render distance can't be reduced below 100% due to observed issues. 
 
 <p align="center"><img src="docs/images/world.png" alt="World tab" width="100%"></p>
 
