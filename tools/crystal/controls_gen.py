@@ -17,8 +17,6 @@ ROWS = [
     (0, 'FootCameraBehind', 'Camera behind you', 1, [12]),
     (0, 'FootLookBehind', 'Look behind', 1, [14]),
     (0, 'FootPhone', 'Answer phone', 0, [132]),
-    (0, 'SniperZoomIn', 'Sniper zoom in', 2, [20]),
-    (0, 'SniperZoomOut', 'Sniper zoom out', 2, [21]),
     (1, 'CarAccelerate', 'Accelerate', 3, [25]),
     (1, 'CarBrake', 'Brake / reverse', 3, [26]),
     (1, 'CarHandbrake', 'Handbrake', 3, [27]),
@@ -58,8 +56,8 @@ def template():
     t += b'0\r\n'
     aim = []
     for text, key, val in ((b'Scope and first-person aim on the right stick (ModernCamera=1). Also in Camera.\r\n'
-                            b'; Aim speed in percent: 030 to 270, steps of 10.', b'AimSensitivity=', b'100'),
-                           (b'Aim smoothing: 00 (off) to 10.', b'AimSmoothing=', b'03'),
+                            b'; Aim speed in percent: 030 to 270, steps of 10.', b'AimSensitivity=', b'040'),
+                           (b'Aim smoothing: 00 (off) to 10.', b'AimSmoothing=', b'05'),
                            (b'Aim acceleration while the stick is held fully: 00 (off) to 10.', b'AimAcceleration=', b'03')):
         t += b'; ' + text + b'\r\n' + key
         aim.append(len(t))

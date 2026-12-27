@@ -175,7 +175,7 @@ __attribute__((used)) void ctl_load(void)
     state = 0; swapped = 0;
     AA = 0;
     OTS_ON = 0;
-    AIM_SENS = 10; AIM_SMOOTH = 3; AIM_ACCEL = 3;
+    AIM_SENS = 4; AIM_SMOOTH = 5; AIM_ACCEL = 3;
     CHEAT_RESET();
     for (r = 0; r < 3; r++) TRL_OFF(r) = 0;
     h = ini_open(0x80100000, 1, 1, 0x60);

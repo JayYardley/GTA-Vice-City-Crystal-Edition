@@ -2066,6 +2066,9 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
     for va, stock, stub in ((0x76BC0, 0x94759, 'aim_x'), (0x76BD4, 0x9477D, 'aim_y'), (0x777DC, 0x94759, 'aim_x'),
                             (0x777F0, 0x9477D, 'aim_y'), (0x77E22, 0x94759, 'aim_x'), (0x77E36, 0x9477D, 'aim_y')):
         tpatch(va, asm('call 0x%X' % stock, va), asm('call 0x%X' % csym[stub], va), 'first-person aim')
+    for va, stock, stub in ((0x77FB0, 0x9472B, 'aim_out_stub'), (0x77FB9, 0x946FD, 'aim_in_stub'),
+                            (0x77FC6, 0x9472B, 'aim_out_stub'), (0x78019, 0x946FD, 'aim_in_stub')):
+        tpatch(va, asm('call 0x%X' % stock, va), asm('call 0x%X' % csym[stub], va), 'sniper zoom')
     tpatch(0x81721, asm('call 0x81B51', 0x81721), asm('call 0x%X' % csym['ots_stub'], 0x81721), 'shoulder camera')
     # shoulder view: its own right-stick aim in place of the orbit, and the player's shots sent to the crosshair
     tpatch(0x72F4A, asm('jmp 0x%X' % ORB, 0x72F4A), asm('jmp 0x%X' % csym['ots_cam_stub'], 0x72F4A), 'shoulder aim')

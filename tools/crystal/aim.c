@@ -73,3 +73,16 @@ __attribute__((used, stdcall)) int aim_y(const unsigned char *pad)
     if (!MODERN) return ((PadRead)0x9477D)(pad);
     return aim_up;
 }
+
+/* Sniper zoom.  Aiming holds the right thumb on the stick and the forefinger on the trigger, so in Modern the left
+ * stick zooms, forward in and back out, and the zoom buttons (A and X) do nothing.  Vanilla is the game's own.  Both
+ * stubs stand in for the game's "is this zoom button down" reads: edi = the pad, answer in al.  Forward reads negative. */
+#define AIM_PUSH "64"                    /* half way, out of 127 */
+#define ZOOM_STUB(name, read, cmp, set)                                                                            \
+    __asm__(".text\n.globl " name "\n" name ":\n"                                                                  \
+            "  testb $4,0x600F40\n  jnz 1f\n  mov $" read ",%eax\n  jmp *%eax\n"              /* Vanilla */       \
+            "1: xor %eax,%eax\n  cmpw $0,0x7c(%edi)\n  jne 2f\n"                                                  \
+            "  cmpw $" cmp ",0x1a(%edi)\n  " set " %al\n"                                                         \
+            "2: ret\n");
+ZOOM_STUB("aim_in_stub", "0x946FD", "-" AIM_PUSH, "setle")
+ZOOM_STUB("aim_out_stub", "0x9472B", AIM_PUSH, "setge")

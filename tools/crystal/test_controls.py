@@ -119,7 +119,7 @@ def with_values(**kw):
     for k, v in kw.items():
         a = s.index(b'\r\n' + k.encode() + b'=') + len(k) + 3; b = s.index(b'\r', a); s[a:b] = v.encode()
     return bytes(s)
-c.ini = with_values(FootJump='B', CarAccelerate='up', FootFire='Banana', FootAim='  rt ', AirRockets='Start', CarHorn='x', FootNextWeapon='Black', SniperZoomIn='')
+c.ini = with_values(FootJump='B', CarAccelerate='up', FootFire='Banana', FootAim='  rt ', AirRockets='Start', CarHorn='x', FootNextWeapon='Black')
 c.boot()
 over = {'FootJump': B, 'CarAccelerate': UP, 'FootAim': RT, 'CarHorn': X, 'FootNextWeapon': BLACK}
 for n in (1, 2):
@@ -143,7 +143,7 @@ c.open(); seq = []
 for ev in (7, 7, 7, 7, 7, 8, 8, 8, 8, 8):
     c.press(ev); seq.append(c.e.r8(TAB))
 check('LT/RT walk five pages and wrap', seq == [1, 2, 3, 4, 0, 4, 3, 2, 1, 0], seq)
-for set_, n in enumerate((16, 9, 6)):
+for set_, n in enumerate((14, 9, 6)):
     nav(c, set_, 0); seen = []
     for _ in range(n + 3): c.press(1); seen.append(c.e.r8(SEL))
     check('%s: down walks %d rows and wraps' % (g.SETS[set_], n + 3), seen == list(range(2, n + 3)) + [0, 1], seen)
@@ -211,7 +211,7 @@ check('a save that fails says so and leaves the mapping as it was', 'could not s
 c.fail = False
 
 # reset
-nav(c, 0, 17); c.press(4)
+nav(c, 0, 15); c.press(4)
 d = all_match(c.e, 1, {}, frame=False)
 check('Reset to Default puts all three lists back', not d and all(value(c.e.fileb, r[1]) == 'Default' for r in g.ROWS), d[:5])
 load(c.e, 2); pad_update(c.e, {}); nav(c, *rowno('CarAccelerate')); w = frame(c)
@@ -220,7 +220,7 @@ check('Default rows show the active preset (Classic: accelerate on A)', ' a ' in
 # every screen draws inside the picture
 for W, H in ((640, 480), (720, 480), (1280, 720), (720, 576), (1920, 1080)):
     cc = C(xbe, W, H); cc.boot(); load(cc.e, 1); n_bad = 0
-    for set_, n in enumerate((16, 9, 6)):
+    for set_, n in enumerate((14, 9, 6)):
         nav(cc, set_, 0)
         for sel in range(n + 3):
             for o in M.draw(cc.e):

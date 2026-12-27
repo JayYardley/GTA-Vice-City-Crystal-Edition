@@ -100,15 +100,45 @@ check('acceleration 5 tops out at one and a half', near(run[-1], 1.5), run[-1])
 s = rig(sens=27, accel=10); pad(s, rx=127, ry=127); run = [turn(s) for _ in range(40)]
 check('the largest settings stay in range and keep their direction', run[-1][0] * full > 0 and abs(run[-1][0]) < 8 * abs(full), run[-1])
 
+# ---------------------------------------------------------------- sniper zoom: the game's own zoom code
+ZIN, ZOUT, TARGET = 16, 18, 0x52F288          # the preset here: zoom in on one button, out on another
+def zoom(e, ly=0, btn=None, off=0, fov=50.0):
+    e.w32(0x52A4B8 + 20 * 4, ZIN); e.w32(0x52A4B8 + 21 * 4, ZOUT)
+    e.uc.mem_write(PAD + 0x18, bytes(0x30)); e.uc.mem_write(LY, struct.pack('<h', ly))
+    if btn is not None: e.uc.mem_write(PAD + 0x18 + 2 * btn, struct.pack('<h', 255))
+    e.uc.mem_write(PAD + 0x7C, struct.pack('<h', off))
+    e.uc.mem_write(CAM, bytes(0x400)); e.uc.mem_write(CAM + 0xB4, struct.pack('<f', fov)); e.uc.mem_write(TARGET, struct.pack('<f', fov))
+    assert e.call(0x77FAB, ebp=FR, stop=0x780BB, ebx=CAM) == 0x780BB
+    return struct.unpack('<f', bytes(e.uc.mem_read(CAM + 0xB4, 4)))[0]
+into, out = zoom(v, btn=ZIN), zoom(v, btn=ZOUT)
+check('Vanilla: the zoom buttons zoom', into < 50.0 < out, (into, out))
+check('Vanilla: the stick does not zoom', zoom(v, ly=-127) == 50.0 and zoom(v, ly=127) == 50.0)
+check('Modern: the zoom buttons no longer zoom', zoom(m, btn=ZIN) == 50.0 and zoom(m, btn=ZOUT) == 50.0)
+check('Modern: nothing pushed, no zoom', zoom(m) == 50.0)
+check('Modern: stick forward zooms in as the button did', zoom(m, ly=-127) == into, (zoom(m, ly=-127), into))
+check('Modern: stick back zooms out as the button did', zoom(m, ly=127) == out, (zoom(m, ly=127), out))
+check('... from half way, not before', (zoom(m, ly=-64), zoom(m, ly=-63), zoom(m, ly=63), zoom(m, ly=64)) == (into, 50.0, 50.0, out))
+check('... and not while controls are off', zoom(m, ly=-127, off=1) == 50.0)
+r = rig(ini=bytes(0x1F70) + b'SniperZoomIn=Y\r\nSniperZoomOut=B\r\n')       # left over from 1.05
+check('Modern: an old remap of zoom is ignored', zoom(r, btn=17) == 50.0 and zoom(r, btn=19) == 50.0 and zoom(r, ly=-127) == into)
+def rows(e):
+    out = []
+    e.call(0x620E00 + 5 * 1, args=(0,)); n = e.reg(UC_X86_REG_EAX)                  # on-foot rows
+    for i in range(n):
+        e.call(0x620E00 + 5 * 2, args=(0, i)); e.call(0x620E00 + 5 * 3, args=(e.reg(UC_X86_REG_EAX),))
+        out.append(cstr(e, e.reg(UC_X86_REG_EAX)))
+    return out
+check('Controls tab: no sniper zoom rows', len(rows(m)) == 14 and not any('zoom' in x.lower() for x in rows(m)), rows(m))
+
 # ---------------------------------------------------------------- the ini
 def settings(text):
     e = boot(xbe, bytes(0x1F70) + text)
     return tuple(e.uc.mem_read(SENS, 3))
-check('no keys: 100%, smoothing 3, acceleration 3', settings(b'') == (10, 3, 3), settings(b''))
+check('no keys: 40%, smoothing 5, acceleration 3', settings(b'') == (4, 5, 3), settings(b''))
 r = settings(b'AimSensitivity=150\r\nAimSmoothing=00\r\nAimAcceleration=10\r\n')
 check('the three keys are read', r == (15, 0, 10), r)
 r = settings(b'AimSensitivity=999\r\nAimSmoothing=11\r\nAimAcceleration=x\r\n')
-check('bad values are ignored', r == (10, 3, 3), r)
+check('bad values are ignored', r == (4, 5, 3), r)
 r = settings(b'AimSensitivity=20\r\nAimSmoothing=7\r\n')
-check('below the range ignored, one digit accepted', r == (10, 7, 3), r)
+check('below the range ignored, one digit accepted', r == (4, 7, 3), r)
 print('ALL PASS', n_ok)
