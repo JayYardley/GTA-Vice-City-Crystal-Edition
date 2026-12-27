@@ -199,17 +199,22 @@ __attribute__((used)) void ctl_load(void)
 }
 
 /* ------------------------------------------------------------------------------------------------ the menu's side */
+/* The sniper zoom rows are the Vanilla camera's: in Modern the left stick zooms (aim.c), so they are not listed. */
+static int listed(int r, int set)
+{
+    return ROW[r].set == set && !((U8(0x600F40) & 4) && (ROW[r].act[0] == 20 || ROW[r].act[0] == 21));
+}
 __attribute__((used)) int ctl_rows(int set)
 {
     int r, n = 0;
-    for (r = 0; r < NROWS; r++) n += ROW[r].set == set;
+    for (r = 0; r < NROWS; r++) n += listed(r, set);
     return n;
 }
 __attribute__((used)) int ctl_row(int set, int i)
 {
     int r;
     for (r = 0; r < NROWS; r++)
-        if (ROW[r].set == set && !i--) return r;
+        if (listed(r, set) && !i--) return r;
     return 0;
 }
 __attribute__((used)) const char *ctl_label(int r) { return ROW[r].label; }

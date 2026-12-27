@@ -128,7 +128,11 @@ def rows(e):
         e.call(0x620E00 + 5 * 2, args=(0, i)); e.call(0x620E00 + 5 * 3, args=(e.reg(UC_X86_REG_EAX),))
         out.append(cstr(e, e.reg(UC_X86_REG_EAX)))
     return out
-check('Controls tab: no sniper zoom rows', len(rows(m)) == 14 and not any('zoom' in x.lower() for x in rows(m)), rows(m))
+check('Controls tab, Modern: no sniper zoom rows', len(rows(m)) == 14 and not any('zoom' in x.lower() for x in rows(m)), rows(m))
+check('Controls tab, Vanilla: both sniper zoom rows', len(rows(v)) == 16 and [x for x in rows(v) if 'zoom' in x.lower()] == ['Sniper zoom in', 'Sniper zoom out'], rows(v))
+r = rig(modern=False, ini=bytes(0x1F70) + b'[Crystal]\r\nModernCamera=0\r\nSniperZoomIn=Y\r\nSniperZoomOut=B\r\n')
+check('Vanilla: a button chosen for zoom works', zoom(r, btn=17) == into and zoom(r, btn=19) == out, (zoom(r, btn=17), zoom(r, btn=19)))
+check('... in place of A and X, and the stick still does not zoom', zoom(r, btn=ZIN) == 50.0 and zoom(r, ly=-127) == 50.0)
 
 # ---------------------------------------------------------------- the ini
 def settings(text):

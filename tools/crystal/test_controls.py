@@ -70,12 +70,14 @@ def section(ini):
 def value(ini, key):
     s = section(ini); a = s.index(b'\r\n' + key.encode() + b'=') + len(key) + 3; return s[a:s.index(b'\r', a)].decode().strip()
 
+def vanilla(ini): return bytes(ini).replace(b'ModernCamera=1', b'ModernCamera=0')
 class C(Console):
     now = 5000; fail = False
     def boot(s):
         e = super().boot()
         def ticks(e): e.uc.reg_write(UC_X86_REG_EAX, s.now)
         e.fn[0x19982D] = ticks
+        e.w8(0x600F40, e.uc.mem_read(0x600F40, 1)[0] & ~4)      # Vanilla camera: every row is listed (test_aim has Modern)
         return e
 
 TAB, SEL, FAIL_ = M.TAB, M.SEL, M.FAIL_
@@ -119,7 +121,7 @@ def with_values(**kw):
     for k, v in kw.items():
         a = s.index(b'\r\n' + k.encode() + b'=') + len(k) + 3; b = s.index(b'\r', a); s[a:b] = v.encode()
     return bytes(s)
-c.ini = with_values(FootJump='B', CarAccelerate='up', FootFire='Banana', FootAim='  rt ', AirRockets='Start', CarHorn='x', FootNextWeapon='Black')
+c.ini = with_values(FootJump='B', CarAccelerate='up', FootFire='Banana', FootAim='  rt ', AirRockets='Start', CarHorn='x', FootNextWeapon='Black', SniperZoomIn='')
 c.boot()
 over = {'FootJump': B, 'CarAccelerate': UP, 'FootAim': RT, 'CarHorn': X, 'FootNextWeapon': BLACK}
 for n in (1, 2):
@@ -143,7 +145,7 @@ c.open(); seq = []
 for ev in (7, 7, 7, 7, 7, 8, 8, 8, 8, 8):
     c.press(ev); seq.append(c.e.r8(TAB))
 check('LT/RT walk five pages and wrap', seq == [1, 2, 3, 4, 0, 4, 3, 2, 1, 0], seq)
-for set_, n in enumerate((14, 9, 6)):
+for set_, n in enumerate((16, 9, 6)):
     nav(c, set_, 0); seen = []
     for _ in range(n + 3): c.press(1); seen.append(c.e.r8(SEL))
     check('%s: down walks %d rows and wraps' % (g.SETS[set_], n + 3), seen == list(range(2, n + 3)) + [0, 1], seen)
@@ -170,7 +172,7 @@ check('and saved to CrystalHD.ini', (value(c.e.fileb, 'FootJump'), value(c.e.fil
 w = frame(c); check('the help line says what swapped', 'swapped: enter / exit vehicle is now x.' in w, w)
 check('the rest of the file is unchanged', bytes(c.e.fileb)[:0x1FAA] == before[:0x1FAA] and len(c.e.fileb) == len(before))
 capture(c, 'FootJump', X)
-check('mapping it back returns both to Default', (value(c.e.fileb, 'FootJump'), value(c.e.fileb, 'FootEnterExit')) == ('Default', 'Default') and bytes(c.e.fileb) == before)
+check('mapping it back returns both to Default', (value(c.e.fileb, 'FootJump'), value(c.e.fileb, 'FootEnterExit')) == ('Default', 'Default') and vanilla(c.e.fileb) == vanilla(before))     # the save also records the camera
 
 r = capture(c, 'FootCrouch', B)
 check('B can be mapped without closing the menu', r != 4 and c.e.r32(ST) == 1 and value(c.e.fileb, 'FootCrouch') == 'B', (r, c.e.r32(ST)))
@@ -211,7 +213,7 @@ check('a save that fails says so and leaves the mapping as it was', 'could not s
 c.fail = False
 
 # reset
-nav(c, 0, 15); c.press(4)
+nav(c, 0, 17); c.press(4)
 d = all_match(c.e, 1, {}, frame=False)
 check('Reset to Default puts all three lists back', not d and all(value(c.e.fileb, r[1]) == 'Default' for r in g.ROWS), d[:5])
 load(c.e, 2); pad_update(c.e, {}); nav(c, *rowno('CarAccelerate')); w = frame(c)
@@ -220,7 +222,7 @@ check('Default rows show the active preset (Classic: accelerate on A)', ' a ' in
 # every screen draws inside the picture
 for W, H in ((640, 480), (720, 480), (1280, 720), (720, 576), (1920, 1080)):
     cc = C(xbe, W, H); cc.boot(); load(cc.e, 1); n_bad = 0
-    for set_, n in enumerate((14, 9, 6)):
+    for set_, n in enumerate((16, 9, 6)):
         nav(cc, set_, 0)
         for sel in range(n + 3):
             for o in M.draw(cc.e):

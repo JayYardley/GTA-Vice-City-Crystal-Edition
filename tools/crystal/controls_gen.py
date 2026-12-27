@@ -17,6 +17,8 @@ ROWS = [
     (0, 'FootCameraBehind', 'Camera behind you', 1, [12]),
     (0, 'FootLookBehind', 'Look behind', 1, [14]),
     (0, 'FootPhone', 'Answer phone', 0, [132]),
+    (0, 'SniperZoomIn', 'Sniper zoom in', 2, [20]),
+    (0, 'SniperZoomOut', 'Sniper zoom out', 2, [21]),
     (1, 'CarAccelerate', 'Accelerate', 3, [25]),
     (1, 'CarBrake', 'Brake / reverse', 3, [26]),
     (1, 'CarHandbrake', 'Handbrake', 3, [27]),
@@ -83,7 +85,8 @@ def template():
     where = []
     head = ['On foot', 'Vehicle', 'Aircraft']
     for s, key, label, grp, acts in ROWS:
-        t += ('; %s: %s.\r\n%s=' % (head[s], label.lower(), key)).encode()
+        note = ' (ModernCamera=0; Modern zooms with the left stick)' if acts[0] in (20, 21) else ''
+        t += ('; %s: %s%s.\r\n%s=' % (head[s], label.lower(), note, key)).encode()
         where.append(len(t))
         t += b'Default\r\n'
     return t, where, aa, ots, trl, cheat, aim
