@@ -23,7 +23,7 @@ This patch adds the following to the game:
 - Universal save game system that moves between the `5454000F` and `54540073` releases without corruption.
 - Many various QoL fixes for bugs that don't harm the authentic vanilla core gameplay.
 
-Every setting is in the **Crystal Config** menu, and can also be edited in `E:\TDATA\5454000F\CrystalHD.ini`.
+> Every setting is in the **Crystal Config** menu, and can also be edited in `E:\TDATA\5454000F\CrystalHD.ini`.
 
 #### HD Resolution
 The stock game renders at 640x480. Crystal adds true 720p, chosen automatically when your console allows it, along with a calibration screen to line the  up with your TV, especially useful if you are running more modern aspect ratios. Optional anti-aliasing smooths edges at 720p at the cost of significant frame rate.
