@@ -174,8 +174,8 @@ Crystal Edition does not work on the Xbox 360. The reason is currently unknown.
 > [!IMPORTANT]
 > Back up `E:\UDATA` for your game (`5454000F` and `54540073`) and `E:\TDATA\5454000F` first.
 
-1. Copy your game's `default.xbe` somewhere safe.
-2. Open [Jay's Magic Patcher](https://www.jayxbox.com/Retail-Game-Modification/Magic-Patcher.php) or [Patch Hub](https://www.jayxbox.com/Retail-Game-Modification/PatchHub.php) and load your unpatched `default.xbe`.
+1. Copy your game's `default.xbe` to somewhere on your PC.
+2. Open [Jay's Magic Patcher](https://www.jayxbox.com/Retail-Game-Modification/Magic-Patcher.php) or [Patch Hub](https://www.jayxbox.com/Retail-Game-Modification/PatchHub.php) and load your Vice City Crystal Edition patch and your unpatched `default.xbe`.
 3. Apply the patch for your release from the table above. The patcher will tell you if the CRC32 check matches. If it doesn't, double check your xbe version & title ID [here](https://www.jayxbox.com/Misc/XBE-Analyzer.php).
 4. Put the new `patched.xbe` back in the game folder and launch the file through your dashboard's file explorer. 
 > [No need to replace the original default.xbe, it can be left alone.]
