@@ -165,10 +165,10 @@ Crystal Edition does not work on the Xbox 360. The reason is currently unknown.
 - A 128MB RAM upgrade is optional. It is used when present and needs a BIOS that supports it.
 
 ## Known Issues/Limitations
-- The `54540073` port has not been run on a console.
 - The stock controller diagram still shows the preset layout after remapping.
-- The helicopter gun camera can jitter.
-- Not every mod pack works, and a pack's own `default.xbe` is ignored.
+- Not every mod pack works, and a pack's own `default.xbe` is ignored. Modpacks have been noted to have problems that are not caused by this patch.
+- Calibration screen is still not 1:1 with actual in-game HUD. Some representations are either the wrong font and colour, or they don't match the exact positions. The item highlighter also needs work.
+- Having Anti-aliasing enabled during fog effects, (e.g Malibu club, pole position club), absolutely tanks FPS.
 
 ## Installation
 > [!IMPORTANT]
