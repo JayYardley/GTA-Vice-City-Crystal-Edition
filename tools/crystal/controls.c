@@ -52,6 +52,7 @@ static int effective(int r) { return val[r] ? val[r] - 1 : dflt(r); }
 static void assign(int r, int c) { val[r] = (unsigned char)(c == dflt(r) || !is_button(c) ? 0 : c + 1); }
 
 #include "ots.c"
+#include "aim.c"
 
 /* ------------------------------------------------------------------------------------------------ CrystalHD.ini */
 typedef int (__attribute__((stdcall)) *NtCreate)(void **, unsigned, void *, void *, void *, unsigned, unsigned, unsigned,
@@ -82,6 +83,11 @@ static int ini_io(void *h, unsigned off, void *p, unsigned len, int write)
     return r & 1;
 }
 
+static void put_digits(char *o, unsigned v, int n)
+{
+    while (n--) { o[n] = (char)('0' + v % 10); v /= 10; }
+}
+
 /* The game-side writer of CrystalHD.ini calls this with the file open, after the [Crystal] block, so both sections are
  * always written together.  Nothing is written until the file has been read once. */
 __attribute__((used)) int ctl_write(void *h)
@@ -96,6 +102,9 @@ __attribute__((used)) int ctl_write(void *h)
     buf[AA_AT] = AA ? '1' : '0';
     buf[OTS_AT] = OTS_ON ? '1' : '0';
     for (i = 0; i < 3; i++) buf[TRL_AT[i]] = TRL_OFF(i) ? '0' : '1';
+    put_digits(buf + AIM_AT[0], AIM_SENS * 10, 3);
+    put_digits(buf + AIM_AT[1], AIM_SMOOTH, 2);
+    put_digits(buf + AIM_AT[2], AIM_ACCEL, 2);
     CHEAT_WRITE(buf, CHEAT_AT);
     return ini_io(h, CTL_INI_AT, buf, TPL_LEN, 1);
 }
@@ -133,8 +142,21 @@ static void flag_line(const char *s, const char *end, const char *k, volatile un
     while (s < end && *s == ' ') s++;
     if (s < end && *s == want && (s + 1 >= end || s[1] == ' ' || s[1] == '\r' || s[1] == ';')) *flag = 1;
 }
+/* "Key=123": stored divided by 'per', only if the number is lo..hi */
+static void num_line(const char *s, const char *end, const char *k, volatile unsigned char *to, int lo, int hi, int per)
+{
+    int v = 0, n = 0;
+    while (*k && s < end && *s == *k) { k++; s++; }
+    if (*k) return;
+    while (s < end && *s == ' ') s++;
+    for (; s < end && *s >= '0' && *s <= '9' && n < 4; s++, n++) v = v * 10 + (*s - '0');
+    if (n && n < 4 && v >= lo && v <= hi && (s >= end || *s == ' ' || *s == '\r' || *s == ';')) *to = (unsigned char)(v / per);
+}
 static void flag_lines(const char *s, const char *end)
 {
+    num_line(s, end, "AimSensitivity=", &AIM_SENS, 30, 270, 10);
+    num_line(s, end, "AimSmoothing=", &AIM_SMOOTH, 0, 10, 1);
+    num_line(s, end, "AimAcceleration=", &AIM_ACCEL, 0, 10, 1);
     flag_line(s, end, "AntiAliasing=", (volatile unsigned char *)0x600F4E, '1');
     flag_line(s, end, "ShoulderCamera=", (volatile unsigned char *)0x600F4F, '1');
     flag_line(s, end, "TrailsLighting=", &TRL_OFF(0), '0');
@@ -153,6 +175,7 @@ __attribute__((used)) void ctl_load(void)
     state = 0; swapped = 0;
     AA = 0;
     OTS_ON = 0;
+    AIM_SENS = 10; AIM_SMOOTH = 3; AIM_ACCEL = 3;
     CHEAT_RESET();
     for (r = 0; r < 3; r++) TRL_OFF(r) = 0;
     h = ini_open(0x80100000, 1, 1, 0x60);
@@ -291,6 +314,7 @@ __attribute__((used)) void ctl_pad_fix(volatile short *pad)
 {
     int a;
     rebuild();                                              /* the game may have switched preset since the last frame */
+    if (pad == PADNEW && aim_age < 255) aim_age++;          /* once a frame, for the first pad (aim.c) */
     for (a = 0; a < ACTIONS; a++) {
         int c = ctl_tab[a] - 1;
         if (c >= 0 && !is_analog(c) && is_analog((int)TABLE[a]) && pad[c]) pad[c] = 255;

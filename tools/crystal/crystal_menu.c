@@ -71,14 +71,15 @@ int ctl_tick(int *r);
 
 /* ------------------------------------------------------------------------------------------------ settings */
 enum { I_CAL, I_RES, I_BRT, I_RADAR, I_HUD, I_SUB, I_CUT, I_CAM, I_OTS, I_SPD, I_FOL, I_FOV,
-       I_FPS, I_AA, I_RD, I_PED, I_TRF, I_TLT, I_TCO, I_TBL, I_DZ, I_HUB, I_RST, I_CHEAT, I_END = 255 };
+       I_FPS, I_AA, I_RD, I_PED, I_TRF, I_TLT, I_TCO, I_TBL, I_DZ, I_HUB, I_RST, I_CHEAT, I_ASEN, I_ASM, I_AAC, I_END = 255 };
+#define AIMV(k) U8(0x600FD0 + (k))      /* aim sensitivity (tens of percent), smoothing, acceleration (aim.c) */
 enum { K_ACT, K_RADIO, K_BAR, K_HUB };
 
 static const unsigned char TABS[4][9] = {
     { I_CAL, I_RES, I_BRT, I_HUD, I_RADAR, I_SUB, I_CUT, I_END },
     { I_FPS, I_AA, I_TLT, I_TCO, I_TBL, I_END },
     { I_RD, I_PED, I_TRF, I_CHEAT, I_END },
-    { I_CAM, I_OTS, I_SPD, I_FOL, I_FOV, I_END },
+    { I_CAM, I_OTS, I_SPD, I_FOL, I_FOV, I_ASEN, I_ASM, I_AAC, I_END },
 };                                                  /* Deadzone Fix (I_DZ) heads the Controls tab */
 static const char *const TAB_NAME[NTABS] = { "Screen", "Graphics", "World", "Camera", "Controls" };
 static const char *const SET_NAME[3] = { "On Foot", "Vehicle", "Aircraft" };
@@ -91,11 +92,14 @@ static const struct { const char *label, *help; unsigned char kind, n; const cha
     [I_HUD]   = { "HUD", "HUD: health, money, weapon and radar display.", K_RADIO, 2, { "Off", "On" } },
     [I_SUB]   = { "Subtitles", "Subtitles: text for spoken lines.", K_RADIO, 2, { "Off", "On" } },
     [I_CUT]   = { "Cutscene Bars", "Cutscene Bars: black bars during cutscenes.", K_RADIO, 3, { "Off", "Original", "Adaptive" } },
-    [I_CAM]   = { "Camera Mode", "Camera Mode: Modern lets the right stick orbit freely.", K_RADIO, 2, { "Vanilla", "Modern" } },
+    [I_CAM]   = { "Camera Mode", "Camera Mode: Modern looks and aims with the right stick.", K_RADIO, 2, { "Vanilla", "Modern" } },
     [I_OTS]   = { "Shoulder Camera", "Experimental: shoulder view and aiming on the closest zoom (Modern).", K_RADIO, 2, { "Off", "On" } },
     [I_SPD]   = { "Camera Speed", "Camera Speed: right stick turn speed in Modern mode.", K_BAR, 25, {0} },
     [I_FOL]   = { "Camera Follow", "Camera Follow: how tightly the camera follows you.", K_BAR, 10, {0} },
     [I_FOV]   = { "FOV", "FOV: how wide the view is in normal play.", K_BAR, 5, {0} },
+    [I_ASEN]  = { "Aim Sensitivity", "Aim Sensitivity: scope and first-person aim speed (Modern).", K_BAR, 25, {0} },
+    [I_ASM]   = { "Aim Smoothing", "Aim Smoothing: evens out stick movement while aiming (Modern).", K_BAR, 11, {0} },
+    [I_AAC]   = { "Aim Acceleration", "Aim Acceleration: speeds up while the stick is held fully (Modern).", K_BAR, 11, {0} },
     [I_FPS]   = { "Frame Rate *", "Frame Rate: 30 or 60 frames per second.", K_RADIO, 2, { "30 FPS", "60 FPS" } },
     [I_AA]    = { "Anti-Aliasing *", "Anti-Aliasing: smoother edges, lower frame rate.", K_RADIO, 2, { "Off", "On" } },
     [I_RD]    = { "Render Distance", "Render Distance: how far out objects draw.", K_BAR, 11, {0} },
@@ -145,6 +149,8 @@ static int get(const unsigned *st, int id)
     case I_TLT: case I_TCO: case I_TBL: return trail_on(id - I_TLT);
     case I_DZ:    return (FLG & 8) ? 1 : 0;
     case I_CHEAT: return U8(0x609FF0) ? 1 : 0;
+    case I_ASEN:  return clampi((int)AIMV(0) - 3, 0, 24);
+    case I_ASM: case I_AAC: return clampi((int)AIMV(id - I_ASM + 1), 0, 10);
     }
     return 0;
 }
@@ -215,6 +221,8 @@ static int set(unsigned *st, int id, int v)
     case I_OTS:   put(&OTSV, v, 0); break;
     case I_CHEAT: put((volatile unsigned char *)0x609FF0, v, 0); break;
     case I_SPD:   put(&SPD, v + 3, 0); break;
+    case I_ASEN:  put(&AIMV(0), v + 3, 0); break;
+    case I_ASM: case I_AAC: put(&AIMV(id - I_ASM + 1), v, 0); break;
     case I_FOL:   put(&FOL, v + 1, 0); break;
     case I_FOV:   put(&FOVV, 70 + 5 * v, 0); break;
     case I_FPS:   flip(TOG2_FN); break;
@@ -503,6 +511,10 @@ static void value_text(int id, int v, char *o)
     case I_BRT: num(o, (unsigned)v); break;
     case I_SPD: o = num(o, SPD / 10u); *o++ = '.'; o = num(o, SPD % 10u); *o++ = 'x'; *o = 0; break;
     case I_FOL: num(o, FOL); break;
+    case I_ASEN: o = num(o, AIMV(0) / 10u); *o++ = '.'; o = num(o, AIMV(0) % 10u); *o++ = 'x'; *o = 0; break;
+    case I_ASM: case I_AAC:
+        if (v) num(o, (unsigned)v); else { o[0] = 'O'; o[1] = 'f'; o[2] = 'f'; o[3] = 0; }
+        break;
     case I_FOV: num(o, FOVV); break;
     case I_RD:  o = num(o, RDB); *o++ = '%'; *o = 0; break;
     case I_PED: o = num(o, PDB); *o++ = '%'; *o = 0; break;

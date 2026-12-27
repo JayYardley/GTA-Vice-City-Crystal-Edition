@@ -21,7 +21,7 @@ FLG, SPDB, SBUF, TENTH = 0x600F40, 0x600F41, 0x600F10, 0x5ECF50
 FOVB, FOLB = 0x600F42, 0x600F43   # field of view in degrees; camera follow 1..10
 RDB, PDB = 0x600F44, 0x600F45     # render distance 100..200 percent; pedestrian density 0..200 percent
 TDB = 0x600F46                    # traffic density 0..200 percent
-MENU_VA = 0x6276A0                # the full-screen Crystal Config menu (crystal_menu.c), at the top of .crx
+MENU_VA = 0x626000                # the full-screen Crystal Config menu (crystal_menu.c), at the top of .crx
 INI_OFS = 0x1FAA         # Crystal options are appended to CrystalHD.ini after the stock sections (stock size 0x1F70)
 TAIL_LO, TAIL_HI = 0x601000, 0x606000
 
@@ -34,12 +34,12 @@ def asm(code, addr):
 NEW_VA, NEW_SZ = 0x601000, 0x60000
 RAM_STREAM, RAM_CARS = 48 << 20, 18     # streaming budget and car models kept loaded when there is more than 64MB
 CTL_VA = 0x620E00          # controller mapping (controls.c), above the radar in .crx
-DEF_VA = 0x624800          # first-run CrystalHD.ini image, at the top of .crx
+DEF_VA = 0x62FB00          # first-run CrystalHD.ini image, between the save lists and wpn.c (data only)
 CHEAT_VA, CHEAT_END = 0x606000, 0x609F00   # the cheat menu (cheats.c); its settings sit at 0x609FF0
 CHEAT_FAR = 0x62DA00       # the part of it that no longer fits there, above the Crystal Config menu
 WPN_VA = 0x633000         # wpn.c (part of the radar build)
 HD_VA = 0x637000          # the redrawn weapon icons (hd_art.bin, read by wpn.c); data only, to the end of .crx
-MUF_VA = 0x632000         # the cheat menu's sound muffle and its memory (cheats.c)
+MUF_VA = 0x635800         # the cheat menu's sound muffle and its memory (cheats.c)
 SAVE_VA = 0x62E000        # the two save lists (saves.c), in the last pages of .crx
 KEY11 = bytes.fromhex('9975de4365166cd69b6b87c8f41c431d')   # 1.1's certificate signature key, for the 1.1 save list
 RADAR_VA = 0x60A000      # crystal radar code and art (radar.c, radar_atlas.h), in the upper part of .crx
@@ -2001,7 +2001,7 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
         assert len(blob) == sizes[nm], nm
         place(A_[nm], blob, nm)
     A_['DEFIMG'] = DEF_VA                               # too big for the options block now
-    assert DEF_VA + len(DEFIMG) <= MENU_VA and not any(d[off(DEF_VA):off(DEF_VA) + len(DEFIMG)])
+    assert DEF_VA + len(DEFIMG) <= WPN_VA and not any(d[off(DEF_VA):off(DEF_VA) + len(DEFIMG)])
     place(DEF_VA, DEFIMG, 'default ini image')
     used = sum(sizes.values())
     print('options block: %d bytes of code/data placed, ini block %d bytes at +0x%X' % (used, LEN, INI_OFS))
@@ -2059,10 +2059,13 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
 
     # ---- controller mapping (controls.c): an override in front of the game's action -> button table ----
     ctl, csym = compile_controls(dict(CTL_SAVE=A_['SAVE'], CTL_INI_AT=INI_OFS + LEN))
-    assert CTL_VA + len(ctl) <= DEF_VA, len(ctl)
+    assert CTL_VA + len(ctl) <= MENU_VA, len(ctl)
     place(CTL_VA, ctl, 'controller mapping')
     assert [csym['ctl_entry']] == [CTL_VA]
     tpatch(0x178909, bytes.fromhex('8b0496c9c3'), jmp(0x178909, csym['ctl_lookup']), 'button lookup')
+    for va, stock, stub in ((0x76BC0, 0x94759, 'aim_x'), (0x76BD4, 0x9477D, 'aim_y'), (0x777DC, 0x94759, 'aim_x'),
+                            (0x777F0, 0x9477D, 'aim_y'), (0x77E22, 0x94759, 'aim_x'), (0x77E36, 0x9477D, 'aim_y')):
+        tpatch(va, asm('call 0x%X' % stock, va), asm('call 0x%X' % csym[stub], va), 'first-person aim')
     tpatch(0x81721, asm('call 0x81B51', 0x81721), asm('call 0x%X' % csym['ots_stub'], 0x81721), 'shoulder camera')
     # shoulder view: its own right-stick aim in place of the orbit, and the player's shots sent to the crosshair
     tpatch(0x72F4A, asm('jmp 0x%X' % ORB, 0x72F4A), asm('jmp 0x%X' % csym['ots_cam_stub'], 0x72F4A), 'shoulder aim')
@@ -2173,7 +2176,7 @@ def build(src, case=True, ammo=True, accel=True, stick=True, diag=False):
     radar, rsym = compile_radar(A_['RES2'])
     assert RADAR_VA + len(radar) <= CTL_VA
     place(RADAR_VA, radar, 'crystal radar')
-    assert SAVE_VA + len(saves) <= MUF_VA and WPN_VA + len(WPN_BYTES[0]) <= NEW_VA + NEW_SZ, (len(saves), len(WPN_BYTES[0]))
+    assert SAVE_VA + len(saves) <= DEF_VA and WPN_VA + len(WPN_BYTES[0]) <= MUF_VA and MUF_VA + 0x1000 <= HD_VA, (len(saves), len(WPN_BYTES[0]))
     assert WPN_VA + len(WPN_BYTES[0]) <= HD_VA
     place(WPN_VA, WPN_BYTES[0], 'weapon icons')
     art = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'hd_art.bin')   # drawn from the game's files: not in the repo

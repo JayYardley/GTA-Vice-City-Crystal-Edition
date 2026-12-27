@@ -56,6 +56,14 @@ def template():
          b'ShoulderCamera=')
     ots = len(t)
     t += b'0\r\n'
+    aim = []
+    for text, key, val in ((b'Scope and first-person aim on the right stick (ModernCamera=1). Also in Camera.\r\n'
+                            b'; Aim speed in percent: 030 to 270, steps of 10.', b'AimSensitivity=', b'100'),
+                           (b'Aim smoothing: 00 (off) to 10.', b'AimSmoothing=', b'03'),
+                           (b'Aim acceleration while the stick is held fully: 00 (off) to 10.', b'AimAcceleration=', b'03')):
+        t += b'; ' + text + b'\r\n' + key
+        aim.append(len(t))
+        t += val + b'\r\n'
     trl = []
     for text, key in ((b'Trails part: brighter ambient lighting. 1 = on, 0 = off (Graphics).', b'TrailsLighting='),
                       (b'Trails part: colour boost. 1 = on, 0 = off.', b'TrailsColour='),
@@ -80,13 +88,13 @@ def template():
         t += ('; %s: %s.\r\n%s=' % (head[s], label.lower(), key)).encode()
         where.append(len(t))
         t += b'Default\r\n'
-    return t, where, aa, ots, trl, cheat
+    return t, where, aa, ots, trl, cheat, aim
 
 
 def header():
-    t, where, aa, ots, trl, cheat = template()
+    t, where, aa, ots, trl, cheat, aim = template()
     c = lambda s: '"%s"' % s.replace('\\', '\\\\').replace('"', '\\"').replace('\r', '\\r').replace('\n', '\\n')
-    out = ['/* made by controls_gen.py - do not edit */', '#define AA_AT %d' % aa, '#define OTS_AT %d' % ots, 'static const unsigned short TRL_AT[3] = { %d, %d, %d };' % tuple(trl), 'static const unsigned short CHEAT_AT[4] = { %d, %d, %d, %d };' % tuple(cheat), '#define NROWS %d' % len(ROWS), '#define TPL_LEN %d' % len(t),
+    out = ['/* made by controls_gen.py - do not edit */', '#define AA_AT %d' % aa, '#define OTS_AT %d' % ots, 'static const unsigned short TRL_AT[3] = { %d, %d, %d };' % tuple(trl), 'static const unsigned short AIM_AT[3] = { %d, %d, %d };' % tuple(aim), 'static const unsigned short CHEAT_AT[4] = { %d, %d, %d, %d };' % tuple(cheat), '#define NROWS %d' % len(ROWS), '#define TPL_LEN %d' % len(t),
            'static const char TPL[] = %s;' % c(t.decode()),
            'static const struct { unsigned char set, group, n, act[2]; unsigned short at; const char *key, *label; } ROW[NROWS] = {']
     for (s, key, label, grp, acts), at in zip(ROWS, where):

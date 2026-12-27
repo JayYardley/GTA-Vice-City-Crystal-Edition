@@ -189,4 +189,5 @@ class Console:
                     raw0=e.r8(0x600F54) ^ 1, raw1=e.r8(0x600F55) ^ 1, raw2=e.r8(0x600F56) ^ 1, speed=e.r8(0x600F41), fov=e.r8(0x600F42), follow=e.r8(0x600F43),
                     render=e.r8(0x600F44), ped=e.r8(0x600F45), traffic=e.r8(0x600F46),
                     brightness=e.r32(0x5A4BE0), subtitles=e.r8(0x5A4BDC), hud=e.r8(0x440E7A), radar=e.r32(0x440E7C),
+                    aimsens=e.r8(0x600FD0), aimsmooth=e.r8(0x600FD1), aimaccel=e.r8(0x600FD2),
                     cutbars=e.r8(0x5D4C7F), resolution=e.r8(0x5D4017), pack=e.r32(0x5ED00C))

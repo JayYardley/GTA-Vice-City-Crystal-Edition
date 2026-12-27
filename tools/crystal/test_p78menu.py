@@ -59,7 +59,7 @@ def quiet(e):
     return e
 def key(block, k): return block.split(b'\r\n' + k + b'=')[1].split(b'\r\n')[0]
 
-ROWS = (9, 7, 6, 7)   # settings + Mod Hub + Restart
+ROWS = (9, 7, 6, 10)  # settings + Mod Hub + Restart
 for tab, n in enumerate(ROWS):
     e = quiet(game()); at(e, tab, 0); seen = []
     for _ in range(n): press(e, 1); seen.append(e.r8(SEL))
