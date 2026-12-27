@@ -177,11 +177,11 @@ There is a patch for each NTSC release. Pick the one whose CRC32 matches your `d
 2. Open [Jay's Magic Patcher](https://www.jayxbox.com/Retail-Game-Modification/Magic-Patcher.php) or [Patch Hub](https://www.jayxbox.com/Retail-Game-Modification/PatchHub.php) and load your Vice City Crystal Edition patch and your unpatched `default.xbe`.
 3. Apply the patch for your release from the table above. The patcher will tell you if the CRC32 check matches. If it doesn't, double check your xbe version & title ID [here](https://www.jayxbox.com/Misc/XBE-Analyzer.php).
 4. Put the new `patched.xbe` back in the game folder and launch the file through your dashboard's file explorer. 
-> [No need to replace the original default.xbe, it can be left alone.]
+> `No need to replace the original default.xbe, it can be left alone.`
 
-`CrystalHD.ini` is created on the first run, with 60 FPS and the modern camera on. To go back, restore your original `default.xbe`.
+`CrystalHD.ini` is created on the first run, with 60 FPS and the modern camera on. To remove, simply launch your original `default.xbe` instead, delete the patched.xbe. Leave your TDATA\ alone, the loose created crystal files/folders won't affect regular gameplay.
 
-Running from a disc image? Patch the XBE before building the image, and add the `modpacks` folder to it yourself.
+Running from a disc image? Patch the XBE before building the image, and create and populate the `modpacks` folder if you wish to use those.
 
 ## Troubleshooting
 | Problem | Try |
