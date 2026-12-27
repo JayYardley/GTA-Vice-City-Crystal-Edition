@@ -40,7 +40,7 @@ New frame textures for equipped items/weapons to freshen things up a bit.
 In-game models were used as loose references where possible.
 
 <p align="center"><img src="docs/images/tools.jpg" alt="3D wireframe models from source files" width="100%"></p>
-<p align="center"><img src="docs/images/tools compared.png" alt="Nice!" width="100%"></p>
+<p align="center"><img src="docs/images/new tools compared.png" alt="Nice!" width="100%"></p>
 
 > These textures are embedded inside the patched xbe (atlas textures).
 Modpacks that use custom frames will override these by default. If a modpack does not contain override textures, they will default to this.
