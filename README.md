@@ -26,7 +26,7 @@ This patch adds the following to the game:
 Every setting is in the **Crystal Config** menu, and can also be edited in `E:\TDATA\5454000F\CrystalHD.ini`.
 
 #### HD Resolution
-The stock game renders at 640x480. Crystal adds true 720p, chosen automatically when your console allows it, along with a calibration screen to line the HUD up with your TV, especially useful if you are running more modern aspect ratios. Optional anti-aliasing smooths edges at 720p at the cost of significant frame rate.
+The stock game renders at 640x480. Crystal adds true 720p, chosen automatically when your console allows it, along with a calibration screen to line the  up with your TV, especially useful if you are running more modern aspect ratios. Optional anti-aliasing smooths edges at 720p at the cost of significant frame rate.
 
 <p align="center"><img src="docs/images/graphics.png" alt="Graphics tab" width="100%"></p>
 
@@ -35,6 +35,10 @@ New art for the radar ring and north marker, player arrow, crosshair, weapon and
 
 <p align="center"><img src="docs/images/hud.png" alt="Illustration of the Crystal HUD" width="100%"></p>
 <p align="center"><sub>Illustration, not a screenshot.</sub></p>
+
+New frame art for equipped items/weapons to freshen things up a bit. These textures are embedded inside the patched xbe (atlas textures), and the real in-game models were used as loose references where possible.
+
+<p align="center"><img src="docs/images/tools.png" alt="3D wireframe models from source files" width="100%"></p>
 
 #### Camera and Controls
 Orbit freely with the right stick, set how fast it turns and how closely it follows, and widen the view up to 90. Pull back on foot and you keep running towards the camera while it swings round behind you. The over-the-shoulder aiming view is experimental and off by default. Any button on foot, in a vehicle or in an aircraft can be remapped.
